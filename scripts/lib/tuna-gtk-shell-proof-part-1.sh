@@ -1265,8 +1265,8 @@ cstate '.layers | any(.namespace == "tuna-shell-dash")' "dash layer for drag" ||
 dash_rect="$(jq -r '[.layers[] | select(.namespace == "tuna-shell-dash")][0].rect | "\(.[0] + 6) \(.[1] + .[3] / 2 | floor)"' "$CSTATE")"
 sleep 0.5
 scrot "$ARTIFACTS/dash-drag-before.png" >/dev/null
-# shellcheck disable=SC2086
-dash_before_px="$(px "$ARTIFACTS/dash-drag-before.png" $dash_rect)"
+read -r dash_rect_x dash_rect_y <<< "$dash_rect"
+dash_before_px="$(px "$ARTIFACTS/dash-drag-before.png" "$dash_rect_x" "$dash_rect_y")"
 anim_clock 0
 cstate '.animation_clock_manual' "frozen drag-fade clock" ||
     fail G-DASH-DRAG-FADE "the clock file did not freeze animation time"
@@ -1286,8 +1286,7 @@ log_wait "$drag_mark" "dash drag-fade settle opacity=0.5020" ||
     { xdotool mouseup 1 || true; real_clock; fail G-DASH-DRAG-FADE "125 ms in, the dash did not settle at opacity 128/255"; }
 sleep 0.3
 scrot "$ARTIFACTS/dash-drag-dimmed.png" >/dev/null
-# shellcheck disable=SC2086
-dash_dim_px="$(px "$ARTIFACTS/dash-drag-dimmed.png" $dash_rect)"
+dash_dim_px="$(px "$ARTIFACTS/dash-drag-dimmed.png" "$dash_rect_x" "$dash_rect_y")"
 [ "$dash_dim_px" != "$dash_before_px" ] ||
     { xdotool mouseup 1 || true; real_clock; fail G-DASH-DRAG-FADE "the dash pixels did not dim on screen ($dash_before_px -> $dash_dim_px)"; }
 drag_mark="$(log_mark)"
