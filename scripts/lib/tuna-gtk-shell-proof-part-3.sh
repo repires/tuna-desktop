@@ -1657,10 +1657,12 @@ PIXELS
 read -r tb_r tb_g tb_b <<PIXELS
 $(px "$ARTIFACTS/24p-scroll-tabbed.png" "$tab_b_px" "$tab_b_py")
 PIXELS
-[ "$tb_b" -gt "$((tb_r + 80))" ] && [ "$tb_g" -gt "$((tb_r + 40))" ] ||
+if ! { [ "$tb_b" -gt "$((tb_r + 80))" ] && [ "$tb_g" -gt "$((tb_r + 40))" ]; }; then
     fail G-SCROLL-TABBED "active tab indicator pill was not niri blue ($tb_r $tb_g $tb_b at $tab_b_px,$tab_b_py)"
-[ "$((ta_b - ta_r))" -le 15 ] && [ "$((ta_r - ta_b))" -le 15 ] && [ "$ta_r" -lt 120 ] ||
+fi
+if ! { [ "$((ta_b - ta_r))" -le 15 ] && [ "$((ta_r - ta_b))" -le 15 ] && [ "$ta_r" -lt 120 ]; }; then
     fail G-SCROLL-TABBED "inactive tab indicator pill was not muted gray ($ta_r $ta_g $ta_b at $tab_a_px,$tab_a_py)"
+fi
 # Click inactive tab A's indicator pill to switch tabs.
 xdotool mousemove --window "$WID" "$tab_a_px" "$tab_a_py" click 1
 cstate ".focused == $tab_a_id and .tabbed_columns[0].active == $tab_a_id" "tab indicator click switched tab" ||
