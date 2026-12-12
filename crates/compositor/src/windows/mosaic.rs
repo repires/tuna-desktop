@@ -201,6 +201,12 @@ impl WindowManager {
         self.mosaic.enabled && self.mode != SessionMode::Scroll
     }
 
+    /// Whether the layout is held while a maximized or fullscreen window
+    /// covers the work area.
+    pub(super) fn mosaic_frozen(&self) -> bool {
+        self.mosaic.frozen
+    }
+
     /// The bottom-edge thumbnail rectangle for a stashed overflowing window,
     /// or `None` when not currently stashed.
     pub(crate) fn mosaic_stash_rect(&self, id: u64) -> Option<Rect> {

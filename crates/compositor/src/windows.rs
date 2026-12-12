@@ -4227,7 +4227,7 @@ impl WindowManager {
                     self.scroll_dialogs.contains(id),
                 )
             });
-        } else if self.mosaic_active() && !self.mosaic.frozen {
+        } else if self.mosaic_active() && !self.mosaic_frozen() {
             order.sort_by_key(|id| self.mosaic_presentation_rank(*id));
         }
         order
