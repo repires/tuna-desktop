@@ -7865,20 +7865,6 @@ impl WindowManager {
             })
     }
 
-    /// Total strip extent (columns plus inner gaps) for clamping.
-    fn strip_total(&self, columns: &[(u64, Vec<u64>)], work_w: i32) -> i32 {
-        let gap = self.strip_gap();
-        if columns.is_empty() {
-            0
-        } else {
-            columns
-                .iter()
-                .map(|(_, members)| self.strip_column_pixels(members, work_w) + gap)
-                .sum::<i32>()
-                - gap
-        }
-    }
-
     fn strip_column_layout_offset(&self, id: u64) -> i32 {
         if let Some(PointerGrab::StripMove { owner, .. }) = self.grab {
             if self
@@ -8105,12 +8091,6 @@ impl WindowManager {
     /// `(min, max)` view offsets for the active workspace's strip.
     fn strip_offset_bounds(&self, state: &State) -> (f64, f64) {
         self.strip_offset_bounds_for_work(Self::work_area(state).size.w)
-    }
-
-    /// The farthest the view scrolls: the strip with its end gaps,
-    /// less the view (or past it when centering is enabled).
-    fn strip_max_offset(&self, state: &State) -> f64 {
-        self.strip_offset_bounds(state).1
     }
 
     /// Target strip offset to show `focused_id` according to the active
