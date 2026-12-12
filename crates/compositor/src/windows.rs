@@ -7782,7 +7782,9 @@ impl WindowManager {
         }
         let weight = |i: usize| match specs[i] {
             TileHeight::Auto { weight } => weight.max(f64::MIN_POSITIVE),
-            TileHeight::Fixed(_) => 0.0,
+            // Explicit heights are already resolved to Some above, so
+            // they never take a share of the remaining height.
+            TileHeight::Fixed(_) | TileHeight::Proportion(_) | TileHeight::Preset(_) => 0.0,
         };
         let mut total_weight: f64 = (0..n).filter(|i| heights[*i].is_none()).map(weight).sum();
         'outer: while auto_left > 0 {
@@ -11722,6 +11724,9 @@ impl WindowManager {
                 (F_KEYCODE, true) => self.expand_column_to_available_width(state),
                 (C_KEYCODE, false) => self.center_focused_column(state),
                 (_, true) => self.center_visible_columns(state),
+                // Unreachable: the enclosing condition admits only
+                // F/C keycodes.
+                _ => {}
             };
         } else if pressed
             && self.super_held
