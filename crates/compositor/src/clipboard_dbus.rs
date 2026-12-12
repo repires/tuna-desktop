@@ -893,11 +893,13 @@ mod tests {
         });
         let client = connect(&bus);
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !zbus::block_on(
+        while !zbus::block_on(async {
             zbus::fdo::DBusProxy::new(&client)
+                .await
                 .unwrap()
-                .name_has_owner(NAME.try_into().unwrap()),
-        )
+                .name_has_owner(NAME.try_into().unwrap())
+                .await
+        })
         .unwrap_or(false)
         {
             assert!(Instant::now() < deadline, "service never owned name");
@@ -978,11 +980,13 @@ mod tests {
 
         let watcher = connect(&bus);
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !zbus::block_on(
+        while !zbus::block_on(async {
             zbus::fdo::DBusProxy::new(&watcher)
+                .await
                 .unwrap()
-                .name_has_owner(NAME.try_into().unwrap()),
-        )
+                .name_has_owner(NAME.try_into().unwrap())
+                .await
+        })
         .unwrap_or(false)
         {
             assert!(Instant::now() < deadline, "service never owned name");
