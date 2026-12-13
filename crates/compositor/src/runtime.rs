@@ -57,6 +57,7 @@ use crate::wallpaper::Wallpaper;
 use crate::windows::{
     translate_input, ManagerInput, TriggerAction, TriggerState, WindowManager, ESCAPE_KEYCODE,
 };
+use crate::workspace_slide::BumpRequest;
 use crate::xwayland::XWaylandSupervisor;
 
 use crate::{ClientState, State};
@@ -4182,15 +4183,15 @@ impl Runtime {
         let model = self.manager.model();
         let active = model.active_workspace();
         let workspaces = model.workspaces().to_vec();
-        if self.manager.workspace_slide_mut().bump(
+        if self.manager.workspace_slide_mut().bump(BumpRequest {
             edge,
             active,
-            &workspaces,
-            width,
+            workspaces: &workspaces,
+            output_width: width,
             policy,
             suspended,
             now,
-        ) {
+        }) {
             self.active_at = Instant::now();
         }
     }

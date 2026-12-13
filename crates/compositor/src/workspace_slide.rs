@@ -369,6 +369,19 @@ pub struct Placement {
     pub alpha: f32,
 }
 
+/// One edge-bump request: which edge was hit and the workspace/motion state
+/// at that moment. Grouped so `bump` stays under clippy's argument limit.
+#[derive(Debug, Clone, Copy)]
+pub struct BumpRequest<'a> {
+    pub edge: WorkspaceEdge,
+    pub active: u32,
+    pub workspaces: &'a [u32],
+    pub output_width: i32,
+    pub policy: MotionPolicy,
+    pub suspended: bool,
+    pub now: Duration,
+}
+
 impl WorkspaceSlide {
     /// Whether `org.tuna.shell.workspaces edge-feedback` is enabled.
     pub fn edge_feedback(&self) -> bool {
@@ -654,17 +667,16 @@ impl WorkspaceSlide {
     /// Bump past the first or last workspace when `edge-feedback` is on
     /// and motion is allowed (#1726, gnome-shell!2537). Moves a short way
     /// past `edge` on a critically damped spring and returns to 0.
-    #[allow(clippy::too_many_arguments)]
-    pub fn bump(
-        &mut self,
-        edge: WorkspaceEdge,
-        active: u32,
-        workspaces: &[u32],
-        output_width: i32,
-        policy: MotionPolicy,
-        suspended: bool,
-        now: Duration,
-    ) -> bool {
+    pub fn bump(&mut self, request: BumpRequest<'_>) -> bool {
+        let BumpRequest {
+            edge,
+            active,
+            workspaces,
+            output_width,
+            policy,
+            suspended,
+            now,
+        } = request;
         self.policy = policy;
         self.distance = f64::from(output_width + WORKSPACE_SPACING);
         if self.seen.is_none() {
@@ -971,6 +983,24 @@ mod tests {
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    fn bump_request(
+        edge: WorkspaceEdge,
+        active: u32,
+        policy: MotionPolicy,
+        suspended: bool,
+        now: Duration,
+    ) -> BumpRequest<'static> {
+        BumpRequest {
+            edge,
+            active,
+            workspaces: &[0, 1],
+            output_width: 1000,
+            policy,
+            suspended,
+            now,
+        }
     }
 
     #[test]
@@ -1340,7 +1370,7 @@ mod tests {
         slide.observe(0, &[0, 1], 1000, on, false, t0);
 
         // First workspace: bumping left pushes windows right (dx > 0).
-        assert!(slide.bump(WorkspaceEdge::Left, 0, &[0, 1], 1000, on, false, t0));
+        assert!(slide.bump(bump_request(WorkspaceEdge::Left, 0, on, false, t0)));
         assert!(slide.running());
         let mut max_overshoot = 0.0f64;
         for step_ms in 0..=1000 {
@@ -1375,11 +1405,11 @@ mod tests {
         slide.observe(1, &[0, 1], 1000, on, false, t1);
         for k in 0..5 {
             let at = t1 + ms(k * 20);
-            assert!(slide.bump(WorkspaceEdge::Right, 1, &[0, 1], 1000, on, false, at));
+            assert!(slide.bump(bump_request(WorkspaceEdge::Right, 1, on, false, at)));
             slide.step(at);
             let v = slide.value(at).unwrap();
             assert!(
-                v >= 1.0 - 1e-12 && v <= 1.0 + BUMP_MAX_OVERSHOOT + 1e-12,
+                (1.0 - 1e-12..=1.0 + BUMP_MAX_OVERSHOOT + 1e-12).contains(&v),
                 "repeated right bump out of bounds at {k}: {v}"
             );
         }
@@ -1387,7 +1417,7 @@ mod tests {
             let now = t1 + ms(80 + step_ms);
             if let Some(v) = slide.value(now) {
                 assert!(
-                    v >= 1.0 - 1e-12 && v <= 1.0 + BUMP_MAX_OVERSHOOT + 1e-12,
+                    (1.0 - 1e-12..=1.0 + BUMP_MAX_OVERSHOOT + 1e-12).contains(&v),
                     "right bump out of bounds after retarget: {v}"
                 );
             }
@@ -1406,7 +1436,7 @@ mod tests {
         let mut slide = WorkspaceSlide::default();
         assert!(!slide.edge_feedback());
         slide.observe(0, &[0, 1], 1000, on, false, t0);
-        assert!(!slide.bump(WorkspaceEdge::Left, 0, &[0, 1], 1000, on, false, t0));
+        assert!(!slide.bump(bump_request(WorkspaceEdge::Left, 0, on, false, t0)));
         assert!(!slide.running());
         assert_eq!(slide.snapshot(t0)["history"].as_array().unwrap().len(), 0);
 
@@ -1417,16 +1447,16 @@ mod tests {
             policy(MotionLevel::FadeOnly, 1.0),
             policy(MotionLevel::Off, 1.0),
         ] {
-            assert!(!slide.bump(WorkspaceEdge::Left, 0, &[0, 1], 1000, p, false, t0));
+            assert!(!slide.bump(bump_request(WorkspaceEdge::Left, 0, p, false, t0)));
             assert!(!slide.running());
         }
-        assert!(!slide.bump(WorkspaceEdge::Left, 0, &[0, 1], 1000, on, true, t0));
-        assert!(!slide.bump(WorkspaceEdge::Right, 0, &[0, 1], 1000, on, false, t0));
+        assert!(!slide.bump(bump_request(WorkspaceEdge::Left, 0, on, true, t0)));
+        assert!(!slide.bump(bump_request(WorkspaceEdge::Right, 0, on, false, t0)));
         assert!(!slide.running());
 
         // Slowdown factor stretches the bump duration.
         let slow = policy(MotionLevel::Full, 2.0);
-        assert!(slide.bump(WorkspaceEdge::Left, 0, &[0, 1], 1000, slow, false, t0));
+        assert!(slide.bump(bump_request(WorkspaceEdge::Left, 0, slow, false, t0)));
         assert!(slide.step(t0 + ms(400)));
         assert!(!slide.step(t0 + ms(1000)));
     }
@@ -1438,7 +1468,7 @@ mod tests {
         let mut slide = WorkspaceSlide::default();
         slide.set_edge_feedback(true);
         slide.observe(0, &[0, 1], 1000, on, false, t0);
-        assert!(slide.bump(WorkspaceEdge::Left, 0, &[0, 1], 1000, on, false, t0));
+        assert!(slide.bump(bump_request(WorkspaceEdge::Left, 0, on, false, t0)));
         let mid = t0 + ms(35);
         slide.step(mid);
         let shown = slide.value(mid).unwrap();
