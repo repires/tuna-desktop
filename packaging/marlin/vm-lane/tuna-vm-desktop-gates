@@ -25,6 +25,9 @@ session-user GTK fixtures it launches from this same file:
   --portal-server NONCE      local HTTP server for V-CAPTIVE-PORTAL: redirects
                              /nm-check in portal mode or answers online
   --portal-session OP [ARG]  session-bus helper for V-CAPTIVE-PORTAL
+  --display-scale get|set [1.0|1.25]
+                             read or temporarily set primary output scale via
+                             Mutter DisplayConfig (method 1, no monitors.xml)
 
 Every action prints one JSON object; a failure prints {"gates_error": ...}.
 The probe never synthesizes input: the lane sends real keys and pointer
@@ -75,6 +78,7 @@ NM_CONF_DIR = pathlib.Path("/run/NetworkManager/conf.d")
 NM_CONF_FILE = NM_CONF_DIR / "zz-tuna-vm-captive-portal.conf"
 PORTAL_HELPER_NAME = "org.gnome.Shell.PortalHelper"
 PORTAL_HELPER_PATH = "/org/gnome/Shell/PortalHelper"
+SCALE_VALUES = ("1.0", "1.25")
 
 
 def nonce(value):
@@ -401,6 +405,42 @@ def notify_monitor(key):
                              "/org/freedesktop/Notifications", None, Gio.DBusSignalFlags.NONE, received)
     write({"signal": "ready"})
     GLib.MainLoop().run()
+
+
+def display_scale(action, value=None):
+    """Session user: read or temporarily set the display scale via Mutter's
+    DisplayConfig (method 1 = temporary, no confirmation dialog or monitors.xml)."""
+    if action not in ("get", "set"):
+        raise ValueError("unknown scale action")
+    if action == "get" and value is not None:
+        raise ValueError("scale get takes no value")
+    if action == "set" and value not in SCALE_VALUES:
+        raise ValueError("invalid scale")
+    from gi.repository import Gio, GLib
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    dest = ("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig", "org.gnome.Mutter.DisplayConfig")
+    serial, monitors, logical, _ = bus.call_sync(*dest, "GetCurrentState", None, None,
+                                                 Gio.DBusCallFlags.NONE, 5000, None).unpack()
+    primary_scales = [float(s) for _, _, s, _, p, _, _ in logical if p]
+    current_scale = primary_scales[0] if len(primary_scales) == 1 else float(logical[0][2])
+    if action == "get":
+        return {"scale": current_scale,
+                "logical": [[x, y, float(s), t, p, [m[0] for m in mons]]
+                            for x, y, s, t, p, mons, _ in logical]}
+    current_mode = {}
+    for (name, *_), modes, _props in monitors:
+        for mode in modes:
+            if mode[6].get("is-current"):
+                current_mode[name] = mode[0]
+    target = float(value)
+    config = []
+    for x, y, _old_scale, transform, primary, mons, _ in logical:
+        names = [m[0] for m in mons]
+        config.append((x, y, target, transform, primary, [(n, current_mode[n], {}) for n in names]))
+    bus.call_sync(*dest, "ApplyMonitorsConfig",
+                  GLib.Variant("(uua(iiduba(ssa{sv}))a{sv})", (serial, 1, config, {})),
+                  None, Gio.DBusCallFlags.NONE, 10000, None)
+    return {"scale": target, "serial": serial}
 
 
 # ---- root probe -------------------------------------------------------------
@@ -827,6 +867,19 @@ def banners(action, value=None):
     return {"show-banners": call_user("gsettings", "get", "org.gnome.desktop.notifications", "show-banners")}
 
 
+def scale(action, value=None):
+    """Read or temporarily set the display scale via DisplayConfig."""
+    if action == "get":
+        if value is not None:
+            raise ValueError("scale get takes no value")
+        return json.loads(call_user(sys.executable, SELF, "--display-scale", "get"))
+    if action == "set":
+        if value not in SCALE_VALUES:
+            raise ValueError("invalid scale")
+        return json.loads(call_user(sys.executable, SELF, "--display-scale", "set", value))
+    raise ValueError("unknown scale action")
+
+
 def user_pids(argument):
     """The session user's processes whose argv names this nonce's file."""
     rows = []
@@ -1229,6 +1282,8 @@ def main():
         return
     if len(sys.argv) in (3, 4) and sys.argv[1] == "--portal-session":
         print(json.dumps(portal_session(sys.argv[2], *sys.argv[3:4])))
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--display-scale":
+        print(json.dumps(display_scale(sys.argv[2], *sys.argv[3:4])))
         return
     if os.geteuid() != 0 or OWNER.pw_uid == 0:
         raise RuntimeError("probe must be root and session owner must not be root")
@@ -1257,6 +1312,8 @@ def main():
         result = banners(*args)
     elif action == "gates-portal":
         result = portal(args[0], nonce(args[1]))
+    elif action == "gates-scale":
+        result = scale(*args)
     elif action == "gates-stop":
         result = stop(nonce(args[0]))
     else:
