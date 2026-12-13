@@ -8664,12 +8664,13 @@ impl WindowManager {
             &spans,
             f64::from(gap),
             f64::from(work_w),
-            min,
-            max,
+            min..max,
             current,
             projected,
-            self.strip_config.center_focused_column,
-            self.strip_config.always_center_single_column,
+            crate::strip_swipe::Centering {
+                center: self.strip_config.center_focused_column,
+                always_center_single: self.strip_config.always_center_single_column,
+            },
         ) else {
             return;
         };

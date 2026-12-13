@@ -641,16 +641,20 @@ impl NativeReader for GioReader {
         let strip = self.strip.as_ref().expect("strip schema fixture");
         strip
             .set_string(KEY_CENTER_FOCUSED_COLUMN, "on-overflow")
-            .unwrap();
+            .expect("set the center-focused-column fixture");
         strip
             .set_boolean(KEY_ALWAYS_CENTER_SINGLE_COLUMN, true)
-            .unwrap();
+            .expect("set the always-center-single-column fixture");
         strip
             .set_strv(KEY_PRESET_COLUMN_WIDTHS, ["proportion 0.25", "fixed 700"])
-            .unwrap();
-        strip.set_string(KEY_DEFAULT_COLUMN_WIDTH, "{}").unwrap();
-        strip.set_int(KEY_GAPS, 8).unwrap();
-        strip.set_string(KEY_FFM_MAX_SCROLL_AMOUNT, "25%").unwrap();
+            .expect("set the preset-column-widths fixture");
+        strip
+            .set_string(KEY_DEFAULT_COLUMN_WIDTH, "{}")
+            .expect("set the default-column-width fixture");
+        strip.set_int(KEY_GAPS, 8).expect("set the gaps fixture");
+        strip
+            .set_string(KEY_FFM_MAX_SCROLL_AMOUNT, "25%")
+            .expect("set the focus-follows-mouse max-scroll fixture");
     }
     fn read(&mut self) -> Result<RawWmPreferences, ReadError> {
         // Watches connected BEFORE these reads; GSettings emits `changed`

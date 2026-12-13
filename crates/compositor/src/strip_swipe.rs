@@ -17,6 +17,7 @@
 
 use crate::strip_layout::CenterFocusedColumn;
 use std::collections::VecDeque;
+use std::ops::Range;
 
 /// Touchpad units that move the view one work-area width
 /// (`VIEW_GESTURE_WORKING_AREA_MOVEMENT`).
@@ -162,31 +163,37 @@ pub fn snap(
         columns,
         gap,
         view_w,
-        0.0,
-        max.max(0.0),
+        0.0..max.max(0.0),
         current,
         projected,
-        CenterFocusedColumn::Never,
-        false,
+        Centering {
+            center: CenterFocusedColumn::Never,
+            always_center_single: false,
+        },
     )
 }
 
-/// Where a released swipe settles under `center` and `always_center_single`,
-/// bounded to `min..=max`.
-#[allow(clippy::too_many_arguments)]
+/// The center-focused-column policy a released swipe settles under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Centering {
+    pub center: CenterFocusedColumn,
+    pub always_center_single: bool,
+}
+
+/// Where a released swipe settles under `centering`, bounded to
+/// `bounds`.
 pub fn snap_with_centering(
     columns: &[(f64, f64)],
     gap: f64,
     view_w: f64,
-    min: f64,
-    max: f64,
+    bounds: Range<f64>,
     current: f64,
     projected: f64,
-    center: CenterFocusedColumn,
-    always_center_single: bool,
+    centering: Centering,
 ) -> Option<(f64, usize)> {
     let last = columns.len().checked_sub(1)?;
-    let max = max.max(min);
+    let max = bounds.end.max(bounds.start);
+    let min = bounds.start;
     let centered = |start: f64, width: f64| -> f64 {
         if width + 2.0 * gap <= view_w {
             gap + start - (view_w - width) / 2.0
@@ -195,7 +202,9 @@ pub fn snap_with_centering(
         }
     };
 
-    if (always_center_single && columns.len() == 1) || center == CenterFocusedColumn::Always {
+    if (centering.always_center_single && columns.len() == 1)
+        || centering.center == CenterFocusedColumn::Always
+    {
         let mut snaps = Vec::with_capacity(columns.len() * 2);
         for (index, (start, width)) in columns.iter().enumerate() {
             if width + 2.0 * gap <= view_w {
@@ -224,7 +233,7 @@ pub fn snap_with_centering(
                 snaps.push((view, index, false));
             }
         }
-        if center == CenterFocusedColumn::OnOverflow && width + 2.0 * gap <= view_w {
+        if centering.center == CenterFocusedColumn::OnOverflow && width + 2.0 * gap <= view_w {
             snaps.push((centered(*start, *width).clamp(min, max), index, true));
         }
     }
@@ -388,12 +397,13 @@ mod tests {
                 &COLUMNS,
                 GAP,
                 VIEW,
-                min,
-                max,
+                min..max,
                 0.0,
                 -250.0,
-                CenterFocusedColumn::Always,
-                false,
+                Centering {
+                    center: CenterFocusedColumn::Always,
+                    always_center_single: false,
+                },
             ),
             Some((-316.0, 0))
         );
@@ -402,12 +412,13 @@ mod tests {
                 &COLUMNS,
                 GAP,
                 VIEW,
-                min,
-                max,
+                min..max,
                 0.0,
                 250.0,
-                CenterFocusedColumn::Always,
-                false,
+                Centering {
+                    center: CenterFocusedColumn::Always,
+                    always_center_single: false,
+                },
             ),
             Some((316.0, 1))
         );
@@ -416,12 +427,13 @@ mod tests {
                 &COLUMNS,
                 GAP,
                 VIEW,
-                min,
-                max,
+                min..max,
                 316.0,
                 800.0,
-                CenterFocusedColumn::Always,
-                false,
+                Centering {
+                    center: CenterFocusedColumn::Always,
+                    always_center_single: false,
+                },
             ),
             Some((948.0, 2))
         );
@@ -431,12 +443,13 @@ mod tests {
                 &COLUMNS,
                 GAP,
                 VIEW,
-                min,
-                max,
+                min..max,
                 0.0,
                 250.0,
-                CenterFocusedColumn::OnOverflow,
-                false,
+                Centering {
+                    center: CenterFocusedColumn::OnOverflow,
+                    always_center_single: false,
+                },
             ),
             Some((316.0, 1))
         );
@@ -445,12 +458,13 @@ mod tests {
                 &COLUMNS,
                 GAP,
                 VIEW,
-                min,
-                max,
+                min..max,
                 316.0,
                 600.0,
-                CenterFocusedColumn::OnOverflow,
-                false,
+                Centering {
+                    center: CenterFocusedColumn::OnOverflow,
+                    always_center_single: false,
+                },
             ),
             Some((632.0, 2))
         );
@@ -460,12 +474,13 @@ mod tests {
                 &[COLUMNS[0]],
                 GAP,
                 VIEW,
-                -316.0,
-                -316.0,
+                -316.0..-316.0,
                 -316.0,
                 0.0,
-                CenterFocusedColumn::Never,
-                true,
+                Centering {
+                    center: CenterFocusedColumn::Never,
+                    always_center_single: true,
+                },
             ),
             Some((-316.0, 0))
         );
