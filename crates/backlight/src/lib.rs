@@ -77,26 +77,42 @@ pub fn owner_current(owner: &NativeOutputInfo) -> Result<(), String> {
     // sysfs text attributes are short regular files; unlike scalar, enabled and
     // status use fixed string domains. No node/card-name-only matching.
     for (name, expected) in [("status", "connected"), ("enabled", "enabled")] {
-        let mut file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(actual.join(name))
-            .map_err(|e| e.to_string())?;
-        let before = file.metadata().map_err(|e| e.to_string())?;
-        if !before.is_file() {
-            return Err("nonregular connector status".into());
+        let read_state = |actual: &Path| -> Result<String, String> {
+            let mut file = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                .open(actual.join(name))
+                .map_err(|e| e.to_string())?;
+            let before = file.metadata().map_err(|e| e.to_string())?;
+            if !before.is_file() {
+                return Err("nonregular connector status".into());
+            }
+            let mut raw = Vec::new();
+            file.by_ref()
+                .take(17)
+                .read_to_end(&mut raw)
+                .map_err(|e| e.to_string())?;
+            let after = std::fs::symlink_metadata(actual.join(name)).map_err(|e| e.to_string())?;
+            if !after.is_file()
+                || (before.dev(), before.ino()) != (after.dev(), after.ino())
+                || raw.len() > 16
+            {
+                return Err("owned connector inactive".into());
+            }
+            Ok(std::str::from_utf8(&raw)
+                .map_err(|e| e.to_string())?
+                .trim()
+                .to_string())
+        };
+        let mut value = read_state(&actual)?;
+        // ponytail: post-wake scanout reset flips owned connector to
+        // "inactive" for a few ms; one 10 ms re-read covers it.
+        // Upgrade to a bounded poll if a longer window ever shows up.
+        if value == "inactive" && expected != value {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            value = read_state(&actual)?;
         }
-        let mut raw = Vec::new();
-        file.by_ref()
-            .take(17)
-            .read_to_end(&mut raw)
-            .map_err(|e| e.to_string())?;
-        let after = std::fs::symlink_metadata(actual.join(name)).map_err(|e| e.to_string())?;
-        if !after.is_file()
-            || (before.dev(), before.ino()) != (after.dev(), after.ino())
-            || raw.len() > 16
-            || std::str::from_utf8(&raw).map_err(|e| e.to_string())?.trim() != expected
-        {
+        if value != expected {
             return Err("owned connector inactive".into());
         }
     }
@@ -570,5 +586,21 @@ mod tests {
         assert_eq!(fresh.len(), 1);
         assert_eq!(readback(&fresh[0]).unwrap(), 505);
         // A newly supplied owner is a separate raw observation, not restoration authority.
+    }
+    #[test]
+    fn owner_current_tolerates_transient_inactive_after_wake() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("card0-eDP-1");
+        let owner = owner_fixture(&path, "eDP-1", 40);
+        // Permanent inactive still rejects.
+        std::fs::write(path.join("status"), "inactive").unwrap();
+        assert!(owner_current(&owner).is_err());
+        // Transient inactive (wake scanout reset) recovers within 10 ms.
+        let flip = path.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            std::fs::write(flip.join("status"), "connected").unwrap();
+        });
+        assert!(owner_current(&owner).is_ok());
     }
 }
