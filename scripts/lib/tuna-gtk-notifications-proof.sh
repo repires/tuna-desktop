@@ -84,8 +84,12 @@ gn_expand() {
     if ! gn_point "$2-expanded" "$4" >/dev/null; then
         gn_at="$(gn_point "$2-expanded" Expand "push button")" || fail "$1" "the banner has no Expand button"
         xdotool mousemove --window "$WID" "${gn_at% *}" "${gn_at#* }" click 1
-        sleep 1
-        gn_dump "$2-expanded" "$1"
+        gn_until=$(( $(date +%s) + 15 ))
+        while [ "$(date +%s)" -lt "$gn_until" ]; do
+            sleep 0.5
+            gn_dump "$2-expanded" "$1"
+            gn_point "$2-expanded" "$4" >/dev/null && break
+        done
     fi
     gn_point "$2-expanded" "$4" >/dev/null || fail "$1" "the expanded banner shows no $4 button"
 }
