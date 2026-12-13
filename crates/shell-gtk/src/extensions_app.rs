@@ -132,6 +132,7 @@ struct Ui {
     store: Rc<Store>,
     specs: HashMap<String, SettingsSpec>,
     notify: Notify,
+    open_pages: RefCell<HashMap<String, Rc<extension_settings::Page>>>,
 }
 
 impl Ui {
@@ -231,11 +232,19 @@ impl Ui {
                 let name = text(item, "name").to_owned();
                 let button = extension_settings::settings_button(&name);
                 let sub = extension_settings::subpage(&name, &id, &page.page);
-                let nav = self.nav.clone();
+                let page = Rc::new(page);
+                let weak = Rc::downgrade(self);
+                let page_id = id.clone();
                 button.connect_clicked(move |_| {
-                    // `page` (and the editors it owns) lives with the button.
-                    let _ = &page;
-                    nav.push(&sub);
+                    let Some(ui) = weak.upgrade() else {
+                        return;
+                    };
+                    // Keep `page` (and its editors) alive until `sub` is popped,
+                    // even if `ui.refresh()` rebuilds this row in the meantime.
+                    ui.open_pages
+                        .borrow_mut()
+                        .insert(page_id.clone(), Rc::clone(&page));
+                    ui.nav.push(&sub);
                 });
                 row.add_suffix(&button);
             }
@@ -396,7 +405,16 @@ fn activate(app: &adw::Application) {
         store: store.clone(),
         specs: settings_specs(),
         notify: notify.clone(),
+        open_pages: RefCell::new(HashMap::new()),
     });
+    {
+        let weak = Rc::downgrade(&ui);
+        nav.connect_popped(move |_, popped| {
+            if let (Some(ui), Some(tag)) = (weak.upgrade(), popped.tag()) {
+                ui.open_pages.borrow_mut().remove(tag.as_str());
+            }
+        });
+    }
     if settings.is_some() {
         let user = adw::PreferencesGroup::new();
         let (row, switch) = switch_row(
