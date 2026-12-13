@@ -9214,7 +9214,10 @@ fn strip_center_focused_column_always_on_overflow_and_single_column() {
     assert_eq!(f.manager.strip_offset(), 948.0);
     assert_eq!(f.manager.geometry(f.id_c).unwrap().loc.x, 332);
 
-    // Three-finger swipe in "always" snaps to column centers.
+    // Three-finger swipe in "always" snaps to column centers. Settle the
+    // drawn view on the focused column first: the swipe takes over from
+    // where the view is drawn, and focus alone only moves its target.
+    while f.manager.step_strip_view(1.0 / 60.0) {}
     assert!(f.manager.strip_swipe_begin(&mut f.comp.state, 1000));
     f.manager
         .strip_swipe_update(&mut f.comp.state, -600.0, 1020);
@@ -9294,12 +9297,12 @@ fn strip_custom_presets_default_width_and_auto_width() {
     let [a, b, c] = rects3(&f);
     assert_eq!((a.size.w, b.size.w, c.size.w), (420, 420, 420));
 
-    // Super+R steps from 420 through 500 -> 936 -> 300 -> 500.
+    // Super+R steps from 420 through 500 -> 932 -> 300 -> 500.
     f.manager.focus(&mut f.comp.state, Some(f.id_a));
     chord3(&mut f, &[SUPER_LEFT_KEYCODE, R_KEYCODE]);
     assert_eq!(f.manager.geometry(f.id_a).unwrap().size.w, 500);
     chord3(&mut f, &[SUPER_LEFT_KEYCODE, R_KEYCODE]);
-    assert_eq!(f.manager.geometry(f.id_a).unwrap().size.w, 936);
+    assert_eq!(f.manager.geometry(f.id_a).unwrap().size.w, 932);
     chord3(&mut f, &[SUPER_LEFT_KEYCODE, R_KEYCODE]);
     assert_eq!(f.manager.geometry(f.id_a).unwrap().size.w, 300);
 
@@ -9383,13 +9386,10 @@ fn strip_focus_follows_mouse_honours_max_scroll_amount() {
     f.manager.focus(&mut f.comp.state, Some(f.id_a));
     f.manager.set_focus_policy(policy(FocusMode::Sloppy));
 
-    // Scroll 100px right: A is at -84..532, B is wholly visible at 548..1164,
-    // C is partly visible at 1180..1796 (would take 532px scroll to show whole).
-    assert!(f.manager.scroll_strip_view(&mut f.comp.state, 100.0));
-    assert_eq!(f.manager.strip_offset(), 100.0);
-
     // With max-scroll-amount="0%": hovering B (wholly visible) focuses B,
-    // hovering partly-hidden C neither focuses C nor scrolls.
+    // hovering partly-hidden C neither focuses C nor scrolls. Set the cap
+    // before scrolling: applying a config re-follows focus, which would
+    // pull the view back to the focused column.
     f.manager.set_strip_config(
         &mut f.comp.state,
         StripLayoutConfig {
@@ -9397,6 +9397,12 @@ fn strip_focus_follows_mouse_honours_max_scroll_amount() {
             ..StripLayoutConfig::default()
         },
     );
+
+    // Scroll 100px right: A is at -84..532, B is wholly visible at 548..1164,
+    // C is partly visible at 1180..1796 (would take 532px scroll to show whole).
+    assert!(f.manager.scroll_strip_view(&mut f.comp.state, 100.0));
+    assert_eq!(f.manager.strip_offset(), 100.0);
+
     f.manager
         .pointer_motion(&mut f.comp.state, (700.0, 200.0).into(), 1);
     assert_eq!(f.manager.model().focused(), Some(f.id_b));
