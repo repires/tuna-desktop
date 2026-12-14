@@ -3136,7 +3136,6 @@ fn build(app: &adw::Application) {
     // AppIndicator items sit right after the screen-recording indicator
     // (`addToStatusArea(id, icon, 1)` in the extension), ahead of GNOME's
     // screen-sharing indicator and the dwell-click chooser.
-    end.append(&extension_host.panel());
     // The tray shows only when turned on (org.tuna.shell.tray) or the
     // user's own GNOME list enables AppIndicator; GNOME 51 has none. The
     // watcher behind it runs either way.
@@ -3158,6 +3157,9 @@ fn build(app: &adw::Application) {
     // the clipboard holds something.
     end.append(&clipboard_ui.button);
     end.append(&system);
+    // Custom command menu (#1872): appended last so it renders first
+    // (rightmost) in the top-right panel.
+    end.append(&extension_host.panel());
     bar.set_end_widget(Some(&end));
     extension_host.set_panel_boxes(&panel_left, &panel_center, &end);
     window.set_child(Some(&bar));
