@@ -35,6 +35,8 @@ const KEY_MOUSE_BUTTON_MODIFIER: &str = "mouse-button-modifier";
 const KEY_RESIZE_WITH_RIGHT_BUTTON: &str = "resize-with-right-button";
 const KEY_POINTER_REST: &str = "focus-change-on-pointer-rest";
 const KEY_CHECK_ALIVE_TIMEOUT: &str = "check-alive-timeout";
+/// `org.gnome.desktop.wm.preferences` `focus-new-windows` enum nick.
+const KEY_FOCUS_NEW_WINDOWS: &str = "focus-new-windows";
 /// Mutter's Wayland settings (`meta-settings.c` `wayland_settings`).
 const WAYLAND_SCHEMA: &str = "org.gnome.mutter.wayland";
 const KEY_XWAYLAND_GRAB_ACCESS_RULES: &str = "xwayland-grab-access-rules";
@@ -51,7 +53,7 @@ const KEY_TOUCHPAD_SWIPE: &str = "touchpad-swipe";
 /// GNOME's high-contrast switch, which the selection honours.
 const A11Y_SCHEMA: &str = "org.gnome.desktop.a11y.interface";
 const KEY_HIGH_CONTRAST: &str = "high-contrast";
-const WM_KEYS: [(&str, &str); 6] = [
+const WM_KEYS: [(&str, &str); 7] = [
     // An enum key's value type is its string nick.
     (KEY_FOCUS_MODE, "s"),
     (KEY_AUTO_RAISE, "b"),
@@ -59,6 +61,7 @@ const WM_KEYS: [(&str, &str); 6] = [
     (KEY_RAISE_ON_CLICK, "b"),
     (KEY_MOUSE_BUTTON_MODIFIER, "s"),
     (KEY_RESIZE_WITH_RIGHT_BUTTON, "b"),
+    (KEY_FOCUS_NEW_WINDOWS, "s"),
 ];
 
 /// One completed read.
@@ -613,6 +616,9 @@ impl NativeReader for GioReader {
             check_alive_timeout_ms: mutter(self.check_alive, KEY_CHECK_ALIVE_TIMEOUT)
                 .map(|read| read.get::<u32>().ok_or_else(error))
                 .transpose()?,
+            focus_new_windows: value(KEY_FOCUS_NEW_WINDOWS)
+                .get::<String>()
+                .ok_or_else(error)?,
         };
         let xwayland_grab_access_rules = match &self.wayland {
             Some(wayland) => Some(
@@ -931,6 +937,25 @@ mod tests {
         }
         // The consumer keeps GNOME's defaults: nothing completes.
         assert!(reader.poll(Instant::now()).is_none());
+        retire(&reader);
+    }
+
+    #[test]
+    fn focus_new_windows_reads_from_the_mutter_schema() {
+        let dir = tempfile::tempdir().unwrap();
+        compile(
+            dir.path(),
+            &format!(
+                "<schemalist>{ENUM_XML}{WM_XML}\
+                 <schema id='org.gnome.desktop.wm.preferences'>\
+                 <key name='focus-new-windows' type='e'><default>'strict'</default></key>\
+                 </schema></schemalist>"
+            ),
+        );
+        let (wake, mut loop_) = wake_loop();
+        let reader = gio_reader(&wake, dir.path().to_path_buf(), true, false);
+        let raw = completed(&reader, &mut loop_, Instant::now());
+        assert_eq!(raw.focus.focus_new_windows, "strict");
         retire(&reader);
     }
 

@@ -2538,6 +2538,12 @@ impl WindowManager {
             return;
         }
         self.configure(id, true);
+        // GNOME's focus-new-windows: `strict` means newly mapped windows
+        // never take focus automatically. For `smart`, we keep the
+        // existing behavior of focusing new windows.
+        if self.focus_policy.focus_new_windows == crate::focus_policy::FocusNewWindows::Strict {
+            return;
+        }
         // A window mapping while the overview holds focus (launched
         // from search or the dash) is the one focused when it closes,
         // as in GNOME; otherwise the pre-overview window would win.
@@ -5331,7 +5337,7 @@ impl WindowManager {
             return;
         }
         eprintln!(
-            "tuna-compositor: focus policy mode={} auto_raise={} delay_ms={} raise_on_click={} modifier={} resize_with_right_button={} pointer_rest={}",
+            "tuna-compositor: focus policy mode={} auto_raise={} delay_ms={} raise_on_click={} modifier={} resize_with_right_button={} pointer_rest={} focus_new_windows={}",
             policy.mode.as_str(),
             policy.auto_raise,
             policy.auto_raise_delay.as_millis(),
@@ -5339,6 +5345,7 @@ impl WindowManager {
             policy.modifier,
             policy.resize_with_right_button,
             policy.focus_change_on_pointer_rest,
+            policy.focus_new_windows.as_str(),
         );
         // display.c prefs_changed_callback: click focus clears sticky focus.
         if !policy.mode.follows_pointer() {

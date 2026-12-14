@@ -24,6 +24,7 @@
 //!   `raise-on-click`; without it, only a grab that never moved 8 px raises
 //!   at its end.
 
+use std::str::FromStr;
 use std::time::Duration;
 
 use tuna_shell_control::{MOD_ALT, MOD_CTRL, MOD_LOGO, MOD_SHIFT};
@@ -32,6 +33,9 @@ use tuna_shell_control::{MOD_ALT, MOD_CTRL, MOD_LOGO, MOD_SHIFT};
 pub const WM_SCHEMA: &str = "org.gnome.desktop.wm.preferences";
 /// Mutter's own schema (`focus-change-on-pointer-rest`).
 pub const MUTTER_SCHEMA: &str = "org.gnome.mutter";
+
+/// `org.gnome.desktop.wm.preferences` key for new-window focus policy.
+pub const KEY_FOCUS_NEW_WINDOWS: &str = "focus-new-windows";
 
 /// Linux pointer button codes.
 pub const BUTTON_LEFT: u32 = 0x110;
@@ -80,6 +84,45 @@ impl FocusMode {
     }
 }
 
+/// GNOME 51's new-window focus policy (`org.gnome.desktop.wm.preferences`
+/// `focus-new-windows`), mapped from its enum nicks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FocusNewWindows {
+    /// Default behavior: focus new windows unless the user is actively
+    /// interacting with another window.
+    #[default]
+    Smart,
+    /// Strict behavior: never focus new windows automatically.
+    Strict,
+}
+
+impl FocusNewWindows {
+    /// Parse from a GSettings enum nick (`smart` or `strict`).
+    pub fn from_nick(nick: &str) -> Option<Self> {
+        match nick {
+            "smart" => Some(Self::Smart),
+            "strict" => Some(Self::Strict),
+            _ => None,
+        }
+    }
+
+    /// Return the GSettings enum nick.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Smart => "smart",
+            Self::Strict => "strict",
+        }
+    }
+}
+
+impl FromStr for FocusNewWindows {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::from_nick(s).ok_or(())
+    }
+}
+
 /// The settings exactly as read, before Mutter's per-key validation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawFocusSettings {
@@ -96,6 +139,8 @@ pub struct RawFocusSettings {
     /// is not installed. Not a focus key: read here because Mutter's
     /// `prefs.c` reads the whole schema together.
     pub check_alive_timeout_ms: Option<u32>,
+    /// `org.gnome.desktop.wm.preferences` `focus-new-windows` enum nick.
+    pub focus_new_windows: String,
 }
 
 /// The effective focus policy. [`Default`] is GNOME 51's session default.
@@ -109,6 +154,9 @@ pub struct FocusPolicy {
     pub modifier: u32,
     pub resize_with_right_button: bool,
     pub focus_change_on_pointer_rest: bool,
+    /// Whether a new window is focused automatically (`smart`) or not
+    /// (`strict`).
+    pub focus_new_windows: FocusNewWindows,
 }
 
 impl Default for FocusPolicy {
@@ -123,6 +171,7 @@ impl Default for FocusPolicy {
             // gnome-shell 51.0 data/00_org.gnome.shell.gschema.override
             // sets it for GNOME sessions (the mutter schema says false).
             focus_change_on_pointer_rest: true,
+            focus_new_windows: FocusNewWindows::Smart,
         }
     }
 }
@@ -146,6 +195,10 @@ impl FocusPolicy {
         self.focus_change_on_pointer_rest = raw
             .focus_change_on_pointer_rest
             .unwrap_or(Self::default().focus_change_on_pointer_rest);
+        self.focus_new_windows = raw
+            .focus_new_windows
+            .parse()
+            .unwrap_or(FocusNewWindows::Smart);
     }
 
     /// `meta_prefs_get_mouse_button_resize`, as a Linux button code.
@@ -356,6 +409,7 @@ mod tests {
             resize_with_right_button: false,
             focus_change_on_pointer_rest: Some(true),
             check_alive_timeout_ms: Some(5000),
+            focus_new_windows: "smart".into(),
         }
     }
 
@@ -442,6 +496,37 @@ mod tests {
             policy.press(MOD_SHIFT, BUTTON_RIGHT, false, FRAME, CORNER),
             Press::Focus { raise: false }
         );
+    }
+
+    #[test]
+    fn focus_new_windows_applies() {
+        let mut policy = FocusPolicy::default();
+        assert_eq!(policy.focus_new_windows, FocusNewWindows::Smart);
+        policy.apply(&RawFocusSettings {
+            focus_new_windows: "strict".into(),
+            ..raw()
+        });
+        assert_eq!(policy.focus_new_windows, FocusNewWindows::Strict);
+    }
+
+    #[test]
+    fn focus_new_windows_parsing() {
+        assert_eq!(
+            FocusNewWindows::from_nick("smart"),
+            Some(FocusNewWindows::Smart)
+        );
+        assert_eq!(
+            FocusNewWindows::from_nick("strict"),
+            Some(FocusNewWindows::Strict)
+        );
+        assert_eq!(FocusNewWindows::from_nick("bogus"), None);
+        assert_eq!(
+            "smart".parse::<FocusNewWindows>().unwrap(),
+            FocusNewWindows::Smart
+        );
+        assert!("bogus".parse::<FocusNewWindows>().is_err());
+        assert_eq!(FocusNewWindows::Smart.as_str(), "smart");
+        assert_eq!(FocusNewWindows::Strict.as_str(), "strict");
     }
 
     #[test]
