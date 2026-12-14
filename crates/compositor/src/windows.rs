@@ -81,6 +81,7 @@ use smithay::{
 use wayland_protocols::xdg::shell::server::xdg_toplevel;
 
 use crate::{
+    magnifier::MagnifierState,
     state::{StateModel, WindowUpdate},
     xdg_session::{ToplevelState, WindowState},
     State, WindowRequest,
@@ -664,6 +665,8 @@ pub struct WindowManager {
     keymap_generation: u64,
     /// Shift held (either side) for move-window keybindings.
     shift_held: bool,
+    /// Magnifier state for Super+Shift+scroll zoom.
+    magnifier: MagnifierState,
     /// Alt held (either side) for the Alt-Tab switcher.
     alt_held: bool,
     /// Whether an Alt-Tab switcher session is open (Alt held past a
@@ -1055,6 +1058,7 @@ impl WindowManager {
             a11y_shadow: Default::default(),
             keymap_generation: 1,
             shift_held: false,
+            magnifier: MagnifierState::default(),
             alt_held: false,
             switcher_open: false,
             switcher_queue: Vec::new(),
@@ -6340,6 +6344,19 @@ impl WindowManager {
         }
         pointer.axis(state, frame);
         pointer.frame(state);
+
+        // Super+Shift+scroll zoom
+        if self.super_held && self.shift_held && scroll.vertical != 0.0 {
+            let discrete = scroll.source == ScrollSource::Wheel;
+            let dy = if discrete {
+                scroll.vertical / 120.0
+            } else {
+                scroll.vertical / WHEEL_STEP_PX
+            };
+            if self.magnifier.scroll_zoom(dy, discrete).is_some() {
+                // consumed by magnifier
+            }
+        }
     }
 
     /// Mark the session locked as the lock engages, before the first
