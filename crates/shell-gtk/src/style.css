@@ -2384,9 +2384,6 @@ button.app-uninstalling {
 
 /* Dash to Dock's running-indicator-style marks, one per window along the
    dock's edge, in GNOME's running-dot white. */
-.overview-dash .dock-indicator > box {
-  background-color: #fafafb;
-}
 .overview-dash .dock-indicator > .dock-mark-dot {
   min-width: 5px;
   min-height: 5px;
