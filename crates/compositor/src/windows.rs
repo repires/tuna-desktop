@@ -6427,7 +6427,7 @@ impl WindowManager {
                 if let Some(pointer) = self.pointer.clone() {
                     pointer.motion(
                         state,
-                        Some((surface.clone(), (0.0, 0.0).into())),
+                        Some((surface.clone(), pos.into())),
                         &MotionEvent {
                             location: pos,
                             serial: SERIAL_COUNTER.next_serial(),
@@ -6595,7 +6595,7 @@ impl WindowManager {
         }
         pointer.motion(
             state,
-            Some((surface.clone(), (0.0, 0.0).into())),
+            Some((surface.clone(), self.pointer_pos.into())),
             &MotionEvent {
                 location: self.pointer_pos,
                 serial: SERIAL_COUNTER.next_serial(),

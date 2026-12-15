@@ -8219,7 +8219,11 @@ impl Runtime {
         // locked or blanked, as the software pointer always was.
         // While an InputCapture session holds the input the pointer is on
         // the other machine, so it is hidden here too (#1040).
-        let cursor_shown = !locked && blank_alpha < 1.0 && !self.input_capture.is_capturing();
+        // Show the cursor when a lock surface is mapped so the user can
+        // interact with the lock screen (#1879).
+        let cursor_shown = (!locked || self.state.has_lock_surfaces())
+            && blank_alpha < 1.0
+            && !self.input_capture.is_capturing();
         // A pending app launch shows the busy cursor (#1193).
         let busy = self.state.startup.pending(Instant::now());
         // A tablet tool in proximity draws its own cursor where it is, and
