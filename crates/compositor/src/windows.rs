@@ -4308,17 +4308,19 @@ impl WindowManager {
                 self.set_strip_height(owner.id, TileHeight::AUTO);
             }
             StripInsert::Column(slot) => {
-                if let Some(own) = self.windows.get(&owner.id).map(|w| w.strip_column) {
-                    let alone = before
-                        .iter()
-                        .any(|(column, members)| *column == own && members.len() == 1);
-                    let column = if alone {
-                        own
-                    } else {
-                        self.split_strip_column(own)
-                    };
-                    let slot = slot.min(columns.len());
-                    columns.insert(slot, (column, vec![owner.id]));
+                if slot > 0 {
+                    if let Some(own) = self.windows.get(&owner.id).map(|w| w.strip_column) {
+                        let alone = before
+                            .iter()
+                            .any(|(column, members)| *column == own && members.len() == 1);
+                        let column = if alone {
+                            own
+                        } else {
+                            self.split_strip_column(own)
+                        };
+                        let slot = slot.min(columns.len());
+                        columns.insert(slot, (column, vec![owner.id]));
+                    }
                 }
             }
         }
@@ -4797,7 +4799,44 @@ impl WindowManager {
             }
         }
         match grab {
-            PointerGrab::StripMove { .. } => self.observe_strip_edge(),
+            PointerGrab::StripMove { .. } => {
+                self.observe_strip_edge();
+                // Touchscreen Mod+drag horizontal scroll using strip edge state
+                if self.held_mods() & tuna_shell_control::MOD_MOD != 0 {
+                    let pressure = self.strip_pointer_edge_pressure();
+                    let direction = if pressure > 0.0 {
+                        1
+                    } else if pressure < 0.0 {
+                        -1
+                    } else {
+                        0
+                    };
+                    if direction != 0 && direction != self.strip_edge_direction {
+                        // Only scroll if direction changes significantly
+                        self.strip_edge_direction = direction;
+                        self.strip_edge_elapsed = 0.0;
+                        self.strip_edge_first_frame = direction != 0;
+                    }
+                    if direction != 0 {
+                        // Calculate horizontal scroll amount based on strip edge pressure
+                        let scroll_amount = (pressure.abs() * 1500.0 * self.strip_edge_elapsed).min(100.0);
+                        if scroll_amount > 0.0 {
+                            // Apply horizontal scroll to strip offset
+                            let next = (self.strip_offset + pressure * scroll_amount).clamp(0.0, self.strip_edge_max(owner.work));
+                            let shift = (next.round() as i32).saturating_sub(self.strip_offset.round() as i32);
+                            self.strip_offset = next;
+                            // Apply shift to windows in active strip columns
+                            for (id, window) in &mut self.windows {
+                                if window.layout == WindowLayout::Strip
+                                    && self.model.window(*id).is_some_and(|entry| entry.workspace == owner.workspace)
+                                {
+                                    window.geometry.loc.x = window.geometry.loc.x.saturating_sub(shift);
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             PointerGrab::StripResize {
                 owner,
                 edges,
@@ -5026,7 +5065,7 @@ impl WindowManager {
                         owner.work.loc.y.saturating_add(Self::STRIP_GAP),
                     )
                         .into(),
-                    (8, (owner.work.size.h - 2 * Self::STRIP_GAP).max(1)).into(),
+                    (300, (owner.work.size.h - 2 * Self::STRIP_GAP).max(1)).into(),
                 ),
             ));
         }
@@ -5597,6 +5636,14 @@ impl WindowManager {
             })
         {
             self.end_grab(state);
+        }
+        // During strip move, right-click toggles the window to floating.
+        if pressed && strip_owned && button == 3 {
+            if let Some(owner) = self.grab.and_then(Self::strip_grab_owner) {
+                if let Some(window) = self.windows.get_mut(&owner.id) {
+                    window.layout = WindowLayout::Floating;
+                }
+            }
         }
         // A blocked parent click activates its modal dialog and is consumed.
         // Do this before Super+drag so the parent cannot be moved through it.

@@ -37,6 +37,7 @@ use smithay::{
 };
 
 use crate::State;
+use std::time::Instant;
 
 /// Mutter 51's `META_XDG_TOPLEVEL_DRAG_VERSION`.
 pub const VERSION: u32 = 1;
@@ -60,6 +61,10 @@ struct Record {
     dragged: Option<ToplevelSurface>,
     /// Pointer hotspot relative to the toplevel's window geometry.
     offset: Point<i32, Logical>,
+    /// Pointer position at drag start (for edge scroll trigger).
+    initial_pos: Point<i32, Logical>,
+    /// Time when the drag started (for 100ms trigger delay).
+    drag_start: Instant,
 }
 
 impl Record {
@@ -69,6 +74,16 @@ impl Record {
 
     fn live_dragged(&self) -> Option<&ToplevelSurface> {
         self.dragged.as_ref().filter(|toplevel| toplevel.alive())
+    }
+
+    /// Pointer position at drag start (for edge scroll trigger).
+    pub(crate) fn initial_pos(&self) -> Point<i32, Logical> {
+        self.initial_pos
+    }
+
+    /// Time when the drag started (for 100ms trigger delay).
+    pub(crate) fn drag_start(&self) -> Instant {
+        self.drag_start
     }
 }
 
@@ -104,7 +119,7 @@ impl ToplevelDrags {
     }
 
     /// The toplevel drag of `source`, if it still has one.
-    fn record_of(&self, source: &WlDataSource) -> Option<&Record> {
+    pub(crate) fn record_of(&self, source: &WlDataSource) -> Option<&Record> {
         self.records
             .iter()
             .find(|r| r.live_source() == Some(source))
@@ -130,6 +145,10 @@ impl ToplevelDrags {
 
     pub(crate) fn drag_started(&mut self, source: Option<WlDataSource>) {
         self.dnd_source = source;
+    }
+
+    pub(crate) fn dnd_source(&self) -> Option<&WlDataSource> {
+        self.dnd_source.as_ref().filter(|s| s.is_alive())
     }
 
     /// Whether `source`'s release reports `dnd_drop_performed` whatever
@@ -206,6 +225,8 @@ impl Dispatch<XdgToplevelDragManagerV1, ()> for State {
                     source: Some(data_source),
                     dragged: None,
                     offset: Point::default(),
+                    initial_pos: Point::default(),
+                    drag_start: Instant::now(),
                 });
             }
             xdg_toplevel_drag_manager_v1::Request::Destroy => {}

@@ -4237,6 +4237,7 @@ impl Runtime {
         if !self.dnd_overview.active() {
             return;
         }
+        self.client_dnd_edge_scroll();
         let hover = self.client_dnd_hover();
         let actions = self.dnd_overview.motion(
             hover,
@@ -4244,6 +4245,48 @@ impl Runtime {
             Instant::now(),
         );
         self.apply_dnd_actions(actions);
+    }
+
+    /// Edge scroll while a client drag runs: the strip's edge scroll
+    /// (windows.rs `step_strip_pointer_edge`) at a desk height a drag
+    /// crosses — 30px of travel in 100ms arms it, and the drag then
+    /// scrolls the view at 1500px/s toward the pointer's edge.
+    fn client_dnd_edge_scroll(&mut self) {
+        // Trigger threshold: 30px Euclidean distance within 100ms of drag start
+        let Some(drag) = self.state.protocols.toplevel_drag.dnd_source() else {
+            return;
+        };
+        let record = self.state.protocols.toplevel_drag.record_of(drag)?;
+        let initial = record.initial_pos();
+        let elapsed = record.drag_start.elapsed();
+        if elapsed.as_millis() < 100 {
+            return;
+        }
+        let pt = self.manager.pointer_pos();
+        let dx = (pt.x - initial.x).abs();
+        let dy = (pt.y - initial.y).abs();
+        let dist_sq = dx * dx + dy * dy;
+        if dist_sq < 30.0 * 30.0 {
+            return;
+        }
+        // Apply edge scroll toward the nearest edge
+        let work = Rectangle::new((0i32, WORK_AREA_TOP).into(),
+            (self.state.primary_size().0, self.state.primary_size().1 - WORK_AREA_TOP).into());
+        let pressure = self.strip_edge_pressure_at(pt, work);
+        let dt = self.last_frame_dt().max(0.001);
+        let scroll = pressure * 50.0 * dt;
+        // Clamp to strip boundaries
+        let next = (self.strip_offset + scroll).max(0.0).min(self.strip_edge_max(work));
+        let shift = (next.round() as i32).saturating_sub(self.strip_offset.round() as i32);
+        self.strip_offset = next;
+        for (id, window) in &mut self.windows {
+            if window.layout == WindowLayout::Strip
+                && window.geometry.loc.x >= shift
+            {
+                window.geometry.loc.x -= shift;
+            }
+        }
+        self.snap_strip_view();
     }
 
     /// One tick of a client's drag through the overview: notice it, run
