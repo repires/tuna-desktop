@@ -69,6 +69,7 @@ use wayland_server::protocol::wl_surface;
 
 use crate::{
     backend::renderer::{
+        buffer_has_alpha,
         utils::{
             Buffer, DamageSet, DamageSnapshot, OpaqueRegions, RendererSurfaceState,
             RendererSurfaceStateUserData, SurfaceView,
@@ -344,6 +345,15 @@ impl<R: Renderer + ImportAll> Element for WaylandSurfaceRenderElement<R> {
 
     fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
         if self.alpha < 1.0 {
+            return OpaqueRegions::default();
+        }
+
+        // When the buffer carries an alpha channel the client-set opaque
+        // regions are not trustworthy: e.g. a rounded-corner window marks the
+        // full surface opaque while the corner pixels stay transparent. Blending
+        // those corners is the only correct render, so drop the opaque
+        // fast-path (#1871).
+        if buffer_has_alpha(&self.buffer).unwrap_or(true) {
             return OpaqueRegions::default();
         }
 
