@@ -5980,7 +5980,7 @@ impl Runtime {
                 monitor,
                 signal,
             } => {
-                if self.is_locked() || grant.load(std::sync::atomic::Ordering::SeqCst) {
+                if grant.load(std::sync::atomic::Ordering::SeqCst) {
                     grant.store(true, std::sync::atomic::Ordering::SeqCst);
                     signal.session_closed(session_id);
                     return;
