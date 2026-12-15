@@ -2448,18 +2448,16 @@ impl OverviewUi {
         {
             return item;
         }
-        let show_apps = gtk::ToggleButton::builder()
-            .child(&{
-                let icon = gtk::Box::new(gtk::Orientation::Vertical, 0);
-                icon.add_css_class("overview-icon");
-                // GNOME draws the 16px grid glyph at the full 64px.
-                let image = gtk::Image::from_icon_name("view-app-grid-symbolic");
-                image.set_pixel_size(64);
-                icon.append(&image);
-                me.show_apps_image = Some(image);
-                icon
-            })
-            .build();
+        let image = gtk::Image::from_icon_name("view-app-grid-symbolic");
+        image.set_pixel_size(64);
+        let (decorated, decor) = crate::launcher_entry::Decor::wrap(&image);
+        let icon = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        icon.add_css_class("overview-icon");
+        icon.append(&decorated);
+        me.show_apps_image = Some(image);
+        let show_apps = gtk::ToggleButton::builder().child(&icon).build();
+        decor.set_button(&show_apps);
+        decor.set_app(None, "Show Apps");
         show_apps.add_css_class("dash-tile");
         show_apps.update_property(&[gtk::accessible::Property::Label("Show Apps")]);
         let toggled = {
@@ -2739,15 +2737,10 @@ impl OverviewUi {
                 tiles.push(button.upcast());
             }
             if show_apps {
-                let button = gtk::Button::new();
-                button.add_css_class("dash-tile");
-                let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
-                frame.add_css_class("overview-icon");
-                let image = gtk::Image::from_icon_name("view-app-grid-symbolic");
+                let (button, image, dot, decor) = dash_tile("Show Apps", Some("view-app-grid-symbolic"));
                 image.set_pixel_size(icon);
-                frame.append(&image);
-                button.set_child(Some(&frame));
-                button.update_property(&[gtk::accessible::Property::Label("Show Apps")]);
+                decor.set_app(None, "Show Apps");
+                dot.set_visible(false);
                 let actions = self.actions.clone();
                 button.connect_clicked(move |_| actions.open_overview());
                 if prefs.show_apps_at_top {
