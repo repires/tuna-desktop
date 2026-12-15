@@ -47,6 +47,8 @@ pub struct WindowEntry {
     /// Keyboard-focus flag; mirrors [`StateModel::focused`].
     pub focused: bool,
     pub on_all_workspaces: bool,
+    /// Window excluded from screen capture (screencast/screenshot).
+    pub capture_exclusion: bool,
 }
 
 /// A single state transition, tagged with the post-mutation revision.
@@ -104,6 +106,8 @@ pub struct WindowUpdate {
     /// Replace the active hint.
     pub active: Option<bool>,
     pub on_all_workspaces: Option<bool>,
+    /// Replace capture exclusion flag.
+    pub capture_exclusion: Option<bool>,
 }
 
 /// Compositor-owned revisioned window/workspace/focus model.
@@ -118,6 +122,7 @@ pub struct StateModel {
     next_id: u64,
     changes: VecDeque<(u64, StateChange)>,
     night_light: crate::night_light::NightLightConfig,
+    capture_exclusion_default: bool,
 }
 
 impl Default for StateModel {
@@ -133,6 +138,7 @@ impl Default for StateModel {
             next_id: 1,
             changes: VecDeque::new(),
             night_light: crate::night_light::NightLightConfig::default(),
+            capture_exclusion_default: false,
         }
     }
 }
@@ -347,6 +353,12 @@ impl StateModel {
         self.night_light = config;
     }
 
+    /// Set capture exclusion default (no revision bump; see
+    /// [`StateModel::capture_exclusion_default`]).
+    pub fn set_capture_exclusion_default(&mut self, value: bool) {
+        self.capture_exclusion_default = value;
+    }
+
     /// Switch the active workspace, registering it if new and pruning
     /// empty non-active workspaces at the same revision. Idempotent:
     /// re-selecting the active workspace returns true without a bump.
@@ -405,6 +417,7 @@ impl StateModel {
             workspace,
             active: false,
             focused: Some(id) == self.focused,
+            capture_exclusion: self.capture_exclusion_default,
         };
         self.windows.insert(id, window.clone());
         self.commit(StateChange::WindowInserted { window });
@@ -475,6 +488,12 @@ impl StateModel {
         if let Some(on_all_workspaces) = patch.on_all_workspaces {
             if window.on_all_workspaces != on_all_workspaces {
                 window.on_all_workspaces = on_all_workspaces;
+                changed = true;
+            }
+        }
+        if let Some(capture_exclusion) = patch.capture_exclusion {
+            if window.capture_exclusion != capture_exclusion {
+                window.capture_exclusion = capture_exclusion;
                 changed = true;
             }
         }

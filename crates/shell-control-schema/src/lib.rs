@@ -392,6 +392,9 @@ pub struct WindowInfo {
     /// Sticky windows and windows outside the primary monitor's workspace set.
     #[serde(default)]
     pub on_all_workspaces: bool,
+    /// Window excluded from screen capture (screencast/screenshot).
+    #[serde(default)]
+    pub capture_exclusion: bool,
 }
 
 /// Workspace state owned by the compositor and mirrored to the shell.
@@ -1214,6 +1217,8 @@ pub enum WindowAction {
     /// Not per window: the window id is ignored, and it applies with no
     /// window at all.
     ToggleShowDesktop,
+    /// Exclude or re-include window in screen capture.
+    ToggleCaptureExclusion,
 }
 
 /// A direction on screen.
@@ -1991,6 +1996,11 @@ pub struct InputSettings {
     /// the cursor. GNOME 51 has none; off (the default) reproduces it.
     #[serde(default)]
     pub shake_to_find: bool,
+    /// Since 0.80: Tuna's screen capture exclusion (`org.tuna.shell.privacy`
+    /// `capture-exclusion`, #1725): whether windows are excluded from screen
+    /// sharing by default.
+    #[serde(default)]
+    pub capture_exclusion: bool,
 }
 
 /// Tuna's colour-vision filters (#1643): `org.tuna.shell.color-filter`'s
@@ -2433,6 +2443,7 @@ impl Default for InputSettings {
             xkb_model: String::new(),
             color_filter: ColorFilter::None,
             shake_to_find: false,
+            capture_exclusion: false,
             repeat: true,
             repeat_delay_ms: 500,
             repeat_interval_ms: 30,

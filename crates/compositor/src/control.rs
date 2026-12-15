@@ -1652,6 +1652,26 @@ impl<'a> Session<'a> {
             }
             Message::Command {
                 id,
+                kind: CommandKind::ToggleCaptureExclusion { window },
+            } => {
+                let status = if model.windows().any(|w| w.id == window) {
+                    self.window_actions.push((
+                        window,
+                        tuna_shell_control::WindowAction::ToggleCaptureExclusion,
+                    ));
+                    CommandStatus::Applied
+                } else {
+                    CommandStatus::Denied {
+                        reason: format!("unknown window {window}"),
+                    }
+                };
+                let applied = matches!(status, CommandStatus::Applied);
+                self.conn
+                    .write_frame(&Message::CommandResult { id, status })?;
+                Ok(Handled::CommandResult { id, applied })
+            }
+            Message::Command {
+                id,
                 kind: CommandKind::SetAccelerators { accelerators },
             } => {
                 // Session-level grabs, applied by the window manager's
@@ -1921,6 +1941,7 @@ fn window_to_wire(
         workspace: w.workspace as u64,
         focused: w.focused,
         activation_token: mint(w.app_id.as_deref()),
+        capture_exclusion: w.capture_exclusion,
     }
 }
 

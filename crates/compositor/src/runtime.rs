@@ -6209,6 +6209,7 @@ impl Runtime {
         // Orientation lock (#345): tracking stops (the sensor thread
         // releases its claim, as mutter does); the rotation stays.
         self.set_orientation_lock(settings.orientation_lock);
+        self.state.set_capture_exclusion_default(settings.capture_exclusion);
         if let Some(saver) = &self.login_screen_saver {
             saver.set_motion(settings.motion);
         }

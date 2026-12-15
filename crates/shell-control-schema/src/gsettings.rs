@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// The schemas [`input_settings`] reads, in the order of its slice.
-pub const INPUT_SCHEMAS: [&str; 14] = [
+pub const INPUT_SCHEMAS: [&str; 15] = [
     "org.gnome.desktop.input-sources",
     "org.gnome.desktop.peripherals.keyboard",
     "org.gnome.desktop.peripherals.touchpad",
@@ -26,6 +26,7 @@ pub const INPUT_SCHEMAS: [&str; 14] = [
     "org.gnome.desktop.peripherals.trackball",
     "org.gnome.desktop.peripherals.pointingstick",
     TOUCHSCREEN_SCHEMA,
+    PRIVACY_SCHEMA,
 ];
 /// GNOME's keyboard accessibility schema.
 pub const KEYBOARD_A11Y_SCHEMA: &str = "org.gnome.desktop.a11y.keyboard";
@@ -252,6 +253,7 @@ pub fn input_settings(all: &[Option<gio::Settings>], right_to_left: bool) -> Inp
     out.keyboard_aids = keyboard_aids(get(9));
     out.pointer_aids = pointer_aids(get(10));
     out.orientation_lock = orientation_lock(get(13));
+    out.capture_exclusion = capture_exclusion(get(14));
     out
 }
 
@@ -392,6 +394,19 @@ pub fn motion_policy(
         .map(|s| s.string("reduced-motion"));
     let slowdown = std::env::var(crate::motion::SLOWDOWN_ENV).ok();
     derive_motion(enable, reduced.as_deref(), slowdown.as_deref())
+}
+
+/// Tuna's privacy schema (#1725): `capture-exclusion`.
+/// When enabled, windows exclude themselves from screen capture by default.
+pub const PRIVACY_SCHEMA: &str = "org.tuna.shell.privacy";
+
+/// Whether `org.tuna.shell.privacy capture-exclusion` is enabled.
+/// When true, new windows are excluded from screen capture by default.
+/// False is the default (GNOME 51 has no such concept).
+pub fn capture_exclusion(settings: Option<&gio::Settings>) -> bool {
+    settings
+        .map(|s| has(s, "capture-exclusion") && s.boolean("capture-exclusion"))
+        .unwrap_or(false)
 }
 
 #[cfg(test)]

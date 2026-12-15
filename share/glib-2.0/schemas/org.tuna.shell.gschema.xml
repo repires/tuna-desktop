@@ -878,4 +878,19 @@
       </description>
     </key>
   </schema>
+  <!-- Window capture exclusion for privacy (screen sharing): hides
+       windows from screen capture by default. Ahead of GNOME
+       (gnome-shell!XXXX, unmerged). -->
+  <schema id="org.tuna.shell.privacy" path="/org/tuna/shell/privacy/">
+    <key name="capture-exclusion" type="b">
+      <default>false</default>
+      <summary>Hide windows from screen capture by default</summary>
+      <description>
+        When enabled, windows are excluded from screen sharing and
+        screen recording by default. Users can override per-window
+        using the window menu "Hide from Screen Sharing" option.
+        False is GNOME 51: windows are included in screen capture.
+      </description>
+    </key>
+  </schema>
 </schemalist>
