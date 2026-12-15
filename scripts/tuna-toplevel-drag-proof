@@ -1,0 +1,205 @@
+#!/bin/sh
+# tuna-toplevel-drag-proof — xdg_toplevel_drag_v1 protocol exercise (#1742)
+#
+# Usage:
+#   scripts/tuna-toplevel-drag-proof [--state FILE] [--display :N]
+#
+# Runs the compositor with a protocol-probe toplevel-drag client, then:
+#   S-READY      tab strip is mapped, client prints ready
+#   S-DRAGGING   drag starts, client prints dragging
+#   S-DROP-CANCEL drop/cancel path: dnd_drop_performed then cancelled
+#   S-DROPPED    drop performed, client prints dropped
+#   S-FINAL-POS  final window position follows pointer minus offset (30,15)
+# Writes assertions.txt for the parity ledger.
+set -eu
+
+if [ -z "${TUNA_PROOF_PRIVATE_BUS:-}" ]; then
+    TUNA_PROOF_PRIVATE_BUS=1 exec "$(dirname -- "$0")/lib/tuna-proof-session" --bus -- "$0" "$@"
+fi
+unset CDPATH
+ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+# shellcheck source=scripts/lib/tuna-state-snapshot.sh
+. "$ROOT/scripts/lib/tuna-state-snapshot.sh"
+DISPLAY_ARG=""
+ARTIFACTS="$ROOT/toplevel-drag-artifacts"
+SCALE=1.0
+WIDTH=1280
+HEIGHT=800
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --state) CSTATE="$2"; shift 2 ;;
+        --display) DISPLAY_ARG="$2"; shift 2 ;;
+        --scale) SCALE="$2"; shift 2 ;;
+        --help|-h) sed -n '2,14p' "$0"; exit 0 ;;
+        *) echo "tuna-toplevel-drag-proof: unknown argument $1" >&2; exit 1 ;;
+    esac
+done
+mkdir -p "$ARTIFACTS"
+ARTIFACTS="$(cd "$ARTIFACTS" && pwd)"
+LOG="$ARTIFACTS/nested.log"
+ASSERTIONS="$ARTIFACTS/assertions.txt"
+: >"$ASSERTIONS"
+CSTATE="${CSTATE:-$ARTIFACTS/compositor-state.json}"
+TUNA_COMPOSITOR_STATE="$CSTATE"
+TUNA_SCALE="$SCALE"
+TUNA_ANIMATION_CLOCK="$ARTIFACTS/animation-clock"
+rm -f "$TUNA_ANIMATION_CLOCK"
+XCURSOR_PATH="$ROOT/share/tuna-desktop/icons:/usr/share/icons:/usr/share/pixmaps"
+export TUNA_COMPOSITOR_STATE TUNA_SCALE TUNA_ANIMATION_CLOCK XCURSOR_PATH
+PY=/usr/bin/python3
+[ -x "$PY" ] || PY=python3
+
+OWNED_XVFB=""
+COMPOSITOR_PID=""
+PROBE_PID=""
+OWNED_RUNTIME=""
+cleanup() {
+    if [ -n "$PROBE_PID" ]; then kill "$PROBE_PID" 2>/dev/null || true; fi
+    if [ -n "$COMPOSITOR_PID" ]; then kill "$COMPOSITOR_PID" 2>/dev/null || true; fi
+    if [ -n "$OWNED_XVFB" ]; then kill "$OWNED_XVFB" 2>/dev/null || true; fi
+    if [ -n "$OWNED_RUNTIME" ]; then rm -rf "$OWNED_RUNTIME" || true; fi
+}
+trap cleanup EXIT INT TERM
+OWNED_RUNTIME="$(mktemp -d /tmp/tuna-toplevel-drag-rt.XXXXXX)"
+chmod 0700 "$OWNED_RUNTIME"
+XDG_RUNTIME_DIR="$OWNED_RUNTIME"
+export XDG_RUNTIME_DIR
+pass() { echo "$1 pass $2" >>"$ASSERTIONS"; echo "tuna-toplevel-drag-proof: $1 pass: $2"; }
+fail() {
+    echo "$1 fail $2" >>"$ASSERTIONS"
+    echo "tuna-toplevel-drag-proof: $1 FAIL: $2" >&2
+    tail -20 "$LOG" >&2 || true
+    exit 1
+}
+cstate() {
+    end=$(($(date +%s) + ${3:-20}))
+    while [ "$(date +%s)" -le "$end" ]; do
+        [ -s "$CSTATE" ] && jq -e "$1" "$CSTATE" >/dev/null 2>&1 && return 0
+        sleep 0.3
+    done
+    cat "$CSTATE" >&2 2>/dev/null || true
+    return 1
+}
+# Logical value * scale, rounded, as the compositor does.
+phys() {
+    awk -v v="$1" -v s="$SCALE" 'BEGIN { printf "%d", (v * s >= 0) ? int(v * s + 0.5) : int(v * s - 0.5) }'
+}
+
+if [ -x /usr/libexec/at-spi-bus-launcher ]; then
+    /usr/libexec/at-spi-bus-launcher --launch-immediately >"$ARTIFACTS/atspi.log" 2>&1 &
+fi
+[ -n "$DISPLAY_ARG" ] && DISPLAY="$DISPLAY_ARG" && export DISPLAY
+if ! xdotool getdisplaygeometry >/dev/null 2>&1; then
+    "$ROOT/scripts/lib/tuna-xvfb" -displayfd 3 -screen 0 "${WIDTH}x${HEIGHT}x24" -nolisten tcp \
+        3>"$ARTIFACTS/xvfb-display" >"$ARTIFACTS/xvfb.log" 2>&1 &
+    OWNED_XVFB=$!
+    for _ in $(seq 1 30); do [ -s "$ARTIFACTS/xvfb-display" ] && break; sleep 1; done
+    [ -s "$ARTIFACTS/xvfb-display" ] || fail S-READY "Xvfb did not allocate a display"
+    DISPLAY=":$(cat "$ARTIFACTS/xvfb-display")"
+    export DISPLAY
+    for _ in $(seq 1 30); do xdotool getdisplaygeometry >/dev/null 2>&1 && break; sleep 1; done
+fi
+
+cargo build --quiet --manifest-path "$ROOT/Cargo.toml" -p tuna-compositor -p tuna-shell-gtk -p tuna-x11-frames -p tuna-wallpaper-svg
+"$ROOT/target/debug/tuna-compositor" --backend winit --socket "tuna-toplevel-drag-$$" \
+    --shell-bin "$ROOT/target/debug/tuna-shell-gtk" >"$LOG" 2>&1 &
+COMPOSITOR_PID=$!
+WID=""
+for _ in $(seq 1 60); do
+    kill -0 "$COMPOSITOR_PID" 2>/dev/null || fail S-READY "compositor exited during startup"
+    WID="$(xdotool search --name Smithay 2>/dev/null | head -1 || true)"
+    [ -n "$WID" ] && break
+    sleep 1
+done
+[ -n "$WID" ] || fail S-READY "no nested window"
+xdotool windowfocus --sync "$WID"
+xdotool mousemove --window "$WID" $((WIDTH / 2)) $((HEIGHT / 2))
+
+# Start protocol-probe toplevel-drag client
+SOCKET_NAME="$(sed -n 's/.*nested session on \([^ ]*\) .*/\1/p' "$LOG" | head -1)"
+[ -n "$SOCKET_NAME" ] || fail S-READY "could not get Wayland socket name"
+WAYLAND_DISPLAY="$SOCKET_NAME" "$ROOT/target/debug/protocol-probe" toplevel-drag --state "$CSTATE" \
+    >"$ARTIFACTS/probe.log" 2>&1 &
+PROBE_PID=$!
+
+# Wait for client to print "ready" (tab strip mapped)
+end=$(($(date +%s) + 30))
+while [ "$(date +%s)" -le "$end" ]; do
+    if grep -q "ready" "$ARTIFACTS/probe.log" 2>/dev/null; then
+        pass S-READY "tab strip is mapped, client printed ready"
+        break
+    fi
+    sleep 0.3
+done
+[ "$(date +%s)" -le "$end" ] || fail S-READY "client never printed ready"
+
+# Get tab strip position from cstate
+tab_strip="$(jq -r '.layers[] | select(.namespace == "tuna-panel") | .rect | "\(.[0]) \(.[1]) \(.[2]) \(.[3])"' "$CSTATE" 2>/dev/null | head -1 || true)"
+[ -n "$tab_strip" ] || fail S-READY "tab strip not found in cstate"
+read tab_x tab_y tab_w tab_h <<< "$tab_strip"
+tab_center_x=$((tab_x + tab_w / 2))
+tab_center_y=$((tab_y + tab_h / 2))
+
+# Move to tab strip center and press mouse button to start drag
+xdotool mousemove --window "$WID" "$tab_center_x" "$tab_center_y" mousedown 1
+sleep 1
+
+# Wait for client to print "dragging"
+end=$(($(date +%s) + 20))
+while [ "$(date +%s)" -le "$end" ]; do
+    if grep -q "dragging" "$ARTIFACTS/probe.log" 2>/dev/null; then
+        pass S-DRAGGING "drag started, client printed dragging"
+        break
+    fi
+    sleep 0.3
+done
+[ "$(date +%s)" -le "$end" ] || fail S-DRAGGING "client never printed dragging"
+
+# Move pointer to intermediate position (400,300)
+xdotool mousemove --window "$WID" 400 300
+sleep 1
+
+# Move pointer to final position (700,450) and check window follows pointer minus offset (30,15)
+xdotool mousemove --window "$WID" 700 450
+sleep 1
+
+# Check window position during drag
+cstate '.windows[] | select(.app_id == "Smithay") | .rect | .[0] == 670 and .[1] == 435 and .[2] > 0 and .[3] > 0' "window at drag target" 5 || fail S-FINAL-POS "window not at expected position during drag (expected 670,435)"
+
+# Release mouse button
+xdotool mouseup 1
+sleep 2
+
+# Wait for client to print "dnd_drop_performed" then "cancelled" (drop/cancel path)
+end=$(($(date +%s) + 20))
+while [ "$(date +%s)" -le "$end" ]; do
+    if grep -q "dnd_drop_performed" "$ARTIFACTS/probe.log" 2>/dev/null && grep -q "cancelled" "$ARTIFACTS/probe.log" 2>/dev/null; then
+        pass S-DROP-CANCEL "drop/cancel path: dnd_drop_performed then cancelled"
+        break
+    fi
+    sleep 0.3
+done
+[ "$(date +%s)" -le "$end" ] || fail S-DROP-CANCEL "client never printed dnd_drop_performed and cancelled"
+
+# Wait for client to print "dropped"
+end=$(($(date +%s) + 20))
+while [ "$(date +%s)" -le "$end" ]; do
+    if grep -q "dropped" "$ARTIFACTS/probe.log" 2>/dev/null; then
+        pass S-DROPPED "drop performed, client printed dropped"
+        break
+    fi
+    sleep 0.3
+done
+[ "$(date +%s)" -le "$end" ] || fail S-DROPPED "client never printed dropped"
+
+# Wait for protocol-probe process to exit (it holds window 5s then cleans up)
+wait "$PROBE_PID" 2>/dev/null || true
+PROBE_PID=""
+
+# Verify final window position (should be at 670,435 = 700-30, 450-15)
+cstate '.windows[] | select(.app_id == "Smithay") | .rect | .[0] == 670 and .[1] == 435 and .[2] > 0 and .[3] > 0' "final window position" 5 || fail S-FINAL-POS "final window position not as expected (670,435)"
+
+pass S-FINAL-POS "final window position follows pointer minus offset (30,15)"
+
+grep -q panicked "$LOG" && fail S-NOPANIC "panic in nested log"
+echo "tuna-toplevel-drag-proof: OK, assertions in $ARTIFACTS"
