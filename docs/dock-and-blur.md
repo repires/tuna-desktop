@@ -7,8 +7,8 @@ Shell](https://github.com/aunetx/blur-my-shell), are built in instead, and
 read their settings from the same keys where that is practical, so an
 existing user's settings and the recipes in their documentation carry over.
 
-Both are off by default: GNOME Shell 51 has no dock and blurs nothing but
-the lock screen, and Tuna's defaults stay GNOME 51's.
+The dock is on by default: GNOME Shell 51 has no dock and blurs nothing but
+the lock screen, and Tuna's dock default is on unlike GNOME 51's dash-off.
 
 ## Dock
 
@@ -64,7 +64,7 @@ switch is off.
 
 | Key (Dash to Dock's) | Tuna |
 |---|---|
-| `enabled` (Tuna's own) | Off by default; turns the dock on |
+| `enabled` (Tuna's own) | On by default; turns the dock on |
 | `dock-position` | `BOTTOM` (default), `LEFT`, `RIGHT` or `TOP`; a side dock runs down the edge below the top bar, its labels and menus open inward |
 | `dock-fixed` | Always shown, with an exclusive zone: maximized, tiled and newly placed windows keep clear of it as they do of Mutter's struts. Autohide and intellihide are off while it is set |
 | `intellihide`, `intellihide-mode` | The dock hides while the windows the mode names overlap it: `ALL_WINDOWS`, `FOCUS_APPLICATION_WINDOWS` (default: the focused window's app), `MAXIMIZED_WINDOWS`. `ALWAYS_ON_TOP` acts as `MAXIMIZED_WINDOWS` |

@@ -240,11 +240,11 @@
        docs/dock-and-blur.md. -->
   <schema id="org.tuna.shell.dock" path="/org/gnome/shell/extensions/dash-to-dock/">
     <key name="enabled" type="b">
-      <default>false</default>
+      <default>true</default>
       <summary>Show the dash as a dock outside the overview</summary>
       <description>
         Keep the overview's dash on screen as a dock, like the Dash to Dock
-        extension. Off by default: GNOME Shell 51 shows the dash only in
+        extension. On by default: GNOME Shell 51 shows the dash only in
         the overview. Enabling dash-to-dock@micxgx.gmail.com (or
         ubuntu-dock@ubuntu.com) in org.gnome.shell enabled-extensions turns
         it on too.

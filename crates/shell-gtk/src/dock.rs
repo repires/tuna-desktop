@@ -375,10 +375,10 @@ pub struct Prefs {
 }
 
 impl Default for Prefs {
-    /// Dash to Dock's defaults, off until enabled.
+    /// Dash to Dock's defaults, on by default.
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             position: Position::Bottom,
             dock_fixed: false,
             autohide: true,
@@ -1730,11 +1730,11 @@ mod tests {
     }
 
     #[test]
-    fn the_defaults_are_dash_to_docks_and_off_like_gnome_51() {
+    fn the_defaults_are_dash_to_docks_and_on_by_default() {
         assert_eq!(
             Prefs::default(),
             Prefs {
-                enabled: false,
+                enabled: true,
                 ..ON
             }
         );
