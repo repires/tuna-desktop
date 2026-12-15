@@ -4145,23 +4145,52 @@ fn build(app: &adw::Application) {
                             .map(|w| w.workspace)
                             .collect();
                         let active = model.active_workspace();
-                        let workspace = target.destination(
-                            active,
-                            model.workspaces(),
-                            &occupied,
-                            model.fixed_workspace_count(),
-                        );
+                        // Prepend workspace when moving left from first workspace
+                        // (GNOME windowManager.js:1824-1829). Shift+Super+Page_Up
+                        // from the first workspace inserts a new workspace at 0
+                        // and moves the window into it.
+                        let prepend = matches!(action, Action::MoveToWorkspace(_))
+                            && model.fixed_workspace_count().is_none()
+                            && matches!(target, Target::Left)
+                            && active
+                                == model
+                                    .workspaces()
+                                    .iter()
+                                    .copied()
+                                    .min()
+                                    .unwrap_or(0);
+                        let workspace = if prepend {
+                            active // placeholder; prepend below overrides
+                        } else {
+                            target.destination(
+                                active,
+                                model.workspaces(),
+                                &occupied,
+                                model.fixed_workspace_count(),
+                            )
+                        };
                         let focused = model.windows().iter().find(|w| w.active).map(|w| w.id);
-                        if workspace != active {
+                        if workspace != active || prepend {
                             if matches!(action, Action::MoveToWorkspace(_)) {
                                 // Mutter moves the window and follows it.
                                 let Some(id) = focused else { return };
-                                let _ = control.window_action(
-                                    id,
-                                    tuna_shell_control::WindowAction::MoveToWorkspace { workspace },
-                                );
+                                if prepend {
+                                    let _ = control.window_action(
+                                        id,
+                                        tuna_shell_control::WindowAction::MoveToWorkspace {
+                                            workspace: 0,
+                                        },
+                                    );
+                                } else {
+                                    let _ = control.window_action(
+                                        id,
+                                        tuna_shell_control::WindowAction::MoveToWorkspace {
+                                            workspace,
+                                        },
+                                    );
+                                }
                             }
-                            let _ = control.focus_workspace(workspace);
+                            let _ = control.focus_workspace(if prepend { 0 } else { workspace });
                         }
                         // GNOME's switcher popup, outside the overview.
                         if !control.model().is_overview_open() {

@@ -9643,6 +9643,19 @@ impl WindowManager {
             return false;
         };
         let current = entry.workspace;
+        if delta < 0 && current == 0 {
+            // Prepend: first workspace, moving left == insert a new first
+            // workspace and move the window into it (GNOME's
+            // windowManager.js:1824-1829). Not taken on a fixed count.
+            if self.model.fixed_workspace_count().is_none()
+                && self.model.insert_workspace_and_move(id, 0)
+            {
+                self.detach_strip_column(id);
+                self.focus_topmost(state, 0);
+                return true;
+            }
+            return false;
+        }
         let target = if delta < 0 {
             current.saturating_sub(delta.unsigned_abs())
         } else {

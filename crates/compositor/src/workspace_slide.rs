@@ -336,12 +336,17 @@ pub struct Placement {
 }
 
 impl WorkspaceSlide {
-    /// How this motion draws: a finger-driven one always slides.
+    /// How this motion draws: a finger-driven one always slides;
+    /// key switches slide under full motion, crossfade under
+    /// fade-only reduced motion, and draw nothing when animations
+    /// are off.
     fn drawn(&self) -> Motion {
-        if self.gesture {
+        if self.policy.allows_motion() {
             Motion::Slide
+        } else if self.policy.allows_fades() {
+            Motion::Fade
         } else {
-            Motion::of(self.policy)
+            Motion::Off
         }
     }
 
@@ -563,7 +568,7 @@ impl WorkspaceSlide {
                 self.record = Some(SlideRecord {
                     from: previous,
                     to: active,
-                    motion: Motion::of(policy),
+                    motion: drawn,
                     gesture: false,
                     duration_ms: duration.as_secs_f64() * 1000.0,
                     elapsed_ms: 0.0,
