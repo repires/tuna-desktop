@@ -6940,6 +6940,17 @@ impl WindowManager {
                 self.refresh_workspace_affinity(state);
                 true
             }
+            WindowAction::ToggleWindowFloating => {
+                if self.window_layout(id) == Some(WindowLayout::Floating) {
+                    if self.mode == SessionMode::Scroll {
+                        self.apply_layout(state, id, WindowLayout::Strip)
+                    } else {
+                        self.apply_layout(state, id, WindowLayout::Maximized)
+                    }
+                } else {
+                    self.apply_layout(state, id, WindowLayout::Floating)
+                }
+            }
             WindowAction::ToggleAbove => {
                 if let Some(window) = self.windows.get_mut(&id) {
                     window.above = !window.above;

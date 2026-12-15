@@ -1163,6 +1163,8 @@ pub enum WindowAction {
     ToggleAbove,
     /// Always on Visible Workspace (on every workspace), on or off.
     ToggleSticky,
+    /// Floating, or leave floating (scroll-mode layer).
+    ToggleWindowFloating,
     /// Open the window menu at the window's corner (Alt+Space).
     ShowMenu,
     /// Leave maximized (Alt+F5).

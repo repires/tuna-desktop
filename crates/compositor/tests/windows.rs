@@ -9187,3 +9187,33 @@ fn scroll_dialog_follows_parent_changes_after_mapping() {
     );
     assert_centered_on(&f.manager, dialog, f.id_a);
 }
+
+#[test]
+fn window_action_toggle_window_floating_scroll_mode() {
+    let mut f = two_windows();
+    // Set session to Scroll mode
+    f.comp.state.mode = SessionMode::Scroll;
+    // Apply floating layout first
+    f.manager.apply_layout(f.comp.state, f.id_a, WindowLayout::Floating);
+    // Toggle floating window
+    f.manager.window_action(&mut f.comp.state, f.id_a, WindowAction::ToggleWindowFloating);
+    assert_eq!(f.manager.window_layout(f.id_a), Some(WindowLayout::Floating));
+    // Toggle again
+    f.manager.window_action(&mut f.comp.state, f.id_a, WindowAction::ToggleWindowFloating);
+    assert_eq!(f.manager.window_layout(f.id_a), Some(WindowLayout::Strip));
+}
+
+#[test]
+fn window_action_toggle_window_floating_gnome_mode() {
+    let mut f = two_windows();
+    // Set session to Gnome mode (default)
+    f.comp.state.mode = SessionMode::Gnome;
+    // Apply floating layout first
+    f.manager.apply_layout(f.comp.state, f.id_a, WindowLayout::Floating);
+    // Toggle floating window
+    f.manager.window_action(&mut f.comp.state, f.id_a, WindowAction::ToggleWindowFloating);
+    assert_eq!(f.manager.window_layout(f.id_a), Some(WindowLayout::Floating));
+    // Toggle again
+    f.manager.window_action(&mut f.comp.state, f.id_a, WindowAction::ToggleWindowFloating);
+    assert_eq!(f.manager.window_layout(f.id_a), Some(WindowLayout::Maximized));
+}
