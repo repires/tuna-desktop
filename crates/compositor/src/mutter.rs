@@ -1066,6 +1066,7 @@ fn session_owner(
 /// Mutter's `MetaScreenCastCursorMode`: hidden (the default), drawn into
 /// the frames, or sent as stream metadata.
 pub(crate) const CURSOR_MODE_EMBEDDED: u32 = 1;
+pub(crate) const CURSOR_MODE_METADATA: u32 = 2;
 
 #[derive(Debug, DeserializeDict, Type)]
 #[zbus(signature = "dict")]
@@ -1389,7 +1390,8 @@ impl Session {
         recording: bool,
         cursor_mode: Option<u32>,
     ) -> fdo::Result<OwnedObjectPath> {
-        let embed_cursor = cursor_mode == Some(CURSOR_MODE_EMBEDDED);
+        let embed_cursor =
+            cursor_mode == Some(CURSOR_MODE_EMBEDDED) && cursor_mode != Some(CURSOR_MODE_METADATA);
         if self
             .streams
             .lock()
@@ -3381,4 +3383,19 @@ mod tests {
             ]
         );
     }
+}
+
+#[test]
+fn cursor_mode_embed_cursor_behavior() {
+    // Embedded mode should enable embed_cursor
+    assert_eq!(embed_cursor(CURSOR_MODE_EMBEDDED), true);
+    // Metadata mode should disable embed_cursor
+    assert_eq!(embed_cursor(CURSOR_MODE_METADATA), false);
+    // No mode should disable embed_cursor
+    assert_eq!(embed_cursor(None), false);
+}
+
+#[inline]
+fn embed_cursor(cursor_mode: Option<u32>) -> bool {
+    cursor_mode == Some(CURSOR_MODE_EMBEDDED) && cursor_mode != Some(CURSOR_MODE_METADATA)
 }
