@@ -8216,10 +8216,15 @@ impl Runtime {
         let shown = shown_ids(&self.manager, &self.frame_costs, clones_shown, locked);
         self.manager.update_suspended(&shown, Instant::now());
         // The pointer is the compositor's to draw (#342): hidden while
-        // locked or blanked, as the software pointer always was.
+        // locked or blanked, as the software pointer always was. The lock
+        // screen is an exception (#1879): a lock surface present means the
+        // curtain is up with the unlock dialog mapped, which needs the mouse.
         // While an InputCapture session holds the input the pointer is on
         // the other machine, so it is hidden here too (#1040).
-        let cursor_shown = !locked && blank_alpha < 1.0 && !self.input_capture.is_capturing();
+        let cursor_shown =
+            (!locked || self.state.lock_protocol.has_lock_surfaces())
+                && blank_alpha < 1.0
+                && !self.input_capture.is_capturing();
         // A pending app launch shows the busy cursor (#1193).
         let busy = self.state.startup.pending(Instant::now());
         // A tablet tool in proximity draws its own cursor where it is, and
