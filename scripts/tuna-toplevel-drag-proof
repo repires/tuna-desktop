@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Proof lane for xdg_toplevel_drag_manager_v1 — Mutter 51 drag protocol.
+# Runs protocol-probe toplevel-drag, drives pointer via xdotool, asserts
+# compositor state at each gate. Exit status = fail code or 0.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ARTIFACTS="${TUNA_PROOF_ARTIFACTS:-$ROOT/target/artifacts}"
+COMPANIONS="${TUNA_PROOF_COMPANIONS:-$ROOT/target/debug/examples}"
+CSTATE="$ARTIFACTS/compositor-state.json"
+LOG="$ARTIFACTS/protocol-toplevel-drag.log"
+SOCKET_NAME="${TUNA_PROOF_SOCKET_NAME:-tuna-drag-proof}"
+GATE="G-TOPLEVEL-DRAG"
+
+mkdir -p "$ARTIFACTS"
+
+cstate() {
+  jq "$1" "$CSTATE" >/dev/null 2>&1 || {
+    echo "FAIL $GATE: cstate expression failed: $1" >&2
+    exit 1
+  }
+  jq "$1" "$CSTATE"
+}
+
+fail() {
+  local code="${1:-}"
+  local msg="${2:-}"
+  echo "FAIL $GATE ($code): $msg" >&2
+  exit "${code:-1}"
+}
+
+# Verify protocol-probe exists
+[[ -x "$COMPANIONS/protocol-probe" ]] || fail "NO-PROTOCOL-PROBE" \
+  "protocol-probe not found at $COMPANIONS/protocol-probe (build with: cargo build --locked -p tuna-compositor --example protocol-probe)"
+
+# Verify compositor state file exists
+[[ -f "$CSTATE" ]] || fail "NO-CSTATE" "compositor state not found: $CSTATE"
+
+# Launch protocol-probe with the compositor state
+WAYLAND_DISPLAY="$SOCKET_NAME" "$COMPANIONS/protocol-probe" toplevel-drag --state "$CSTATE" \
+    >"$LOG" 2>&1 &
+DRAG_PID=$!
+
+# Gate: probe signals "ready" once tab strip is mapped
+if ! grep -q "ready" "$LOG" 2>/dev/null; then
+  kill "$DRAG_PID" 2>/dev/null || true
+  fail "NO-READY" "protocol-probe never printed ready"
+fi
+
+# Tab strip must be focused
+strip_id=$(jq -r '.windows[] | select(.app_id == "tuna-probe-drag-tabs") | .id' "$CSTATE")
+if [[ -z "$strip_id" || "$strip_id" == "null" ]]; then
+  kill "$DRAG_PID" 2>/dev/null || true
+  fail "NO-STRIP" "tab strip window not found in compositor state"
+fi
+focused_id=$(jq -r '.focused' "$CSTATE")
+if [[ "$focused_id" != "$strip_id" ]]; then
+  kill "$DRAG_PID" 2>/dev/null || true
+  fail "STRIP-NOT-FOCUSED" "tab strip id=$strip_id but focused id=$focused_id"
+fi
+
+# Get strip position
+read -r strip_x strip_y < <(jq -r '.windows[] | select(.app_id == "tuna-probe-drag-tabs") | .rect[0], .rect[1]' "$CSTATE")
+
+# Find compositor X11 window id for xdotool
+WID=""
+for _ in $(seq 1 30); do
+  WID=$(xdotool search --name "Smithay" 2>/dev/null | head -1)
+  [[ -n "$WID" ]] && break
+  sleep 0.1
+done
+[[ -n "$WID" ]] || fail "NO-WID" "could not find Smithay X11 window"
+
+# Move pointer onto strip, press button 1
+xdotool mousemove --window "$WID" $((strip_x + 100)) $((strip_y + 60))
+sleep 0.3
+xdotool mousedown 1
+
+# Gate: probe signals "dragging" once attached before map
+if ! grep -q "dragging" "$LOG" 2>/dev/null; then
+  xdotool mouseup 1
+  kill "$DRAG_PID" 2>/dev/null || true
+  fail "NO-DRAGGING" "protocol-probe never printed dragging"
+fi
+
+# Move pointer around; tab must follow at pointer minus offset (30,15)
+for drag_to in "400,300" "700,450"; do
+  drag_x=${drag_to%,*}
+  drag_y=${drag_to#*,}
+  xdotool mousemove --window "$WID" "$drag_x" "$drag_y"
+  sleep 0.1
+  expected_x=$((drag_x - 30))
+  expected_y=$((drag_y - 15))
+  actual=$(jq -r --argjson px "$expected_x" --argjson py "$expected_y" \
+    '.windows | any(.app_id == "tuna-probe-drag-tab" and .rect[0] == $px and .rect[1] == $py)' "$CSTATE")
+  if [[ "$actual" != "true" ]]; then
+    xdotool mouseup 1
+    kill "$DRAG_PID" 2>/dev/null || true
+    fail "TAB-NOT-FOLLOWING" \
+      "tab not at expected ($expected_x,$expected_y) when pointer at ($drag_x,$drag_y)"
+  fi
+done
+
+# Release button without target — probe should emit dnd_drop_performed then cancelled
+xdotool mouseup 1
+
+# Gate: probe signals "dropped"
+if ! grep -q "dropped" "$LOG" 2>/dev/null; then
+  kill "$DRAG_PID" 2>/dev/null || true
+  fail "NO-DROPPED" "protocol-probe never printed dropped"
+fi
+
+# Tab must be where it fell (670,435)
+actual=$(jq -r --argjson px 670 --argjson py 435 \
+  '.windows | any(.app_id == "tuna-probe-drag-tab" and .rect[0] == $px and .rect[1] == $py)' "$CSTATE")
+if [[ "$actual" != "true" ]]; then
+  kill "$DRAG_PID" 2>/dev/null || true
+  fail "TAB-NOT-AT-FINAL" \
+    "tab not at (670,435) after release"
+fi
+
+wait "$DRAG_PID" || fail "PROBE-EXIT" "protocol-probe exited non-zero: $(grep -m1 '^FAIL' "$LOG" 2>/dev/null || echo unknown)"
+
+echo "PASS $GATE"
