@@ -5597,6 +5597,11 @@ impl Runtime {
             .iter()
             .enumerate()
             .filter_map(|(i, cast)| {
+                if let CastTarget::Window(id) = &cast.target {
+                    if self.manager.is_capture_excluded(*id) {
+                        return None;
+                    }
+                }
                 cast.wants_frame()
                     .map(|size| (i, cast.target.clone(), size, cast.embed_cursor))
             })
@@ -7137,6 +7142,7 @@ impl Runtime {
                     sticky: self.manager.is_sticky(window),
                     workspace_left: self.manager.workspace_left_of(window),
                     workspace_right: self.manager.workspace_right_of(window),
+                    capture_excluded: self.manager.is_capture_excluded(window),
                 });
         }
         if !self.control.overview_open() {

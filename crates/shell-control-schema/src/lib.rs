@@ -343,7 +343,7 @@ impl ProtocolVersion {
     /// ship together.
     pub const CURRENT: Self = Self {
         major: 0,
-        minor: 78,
+        minor: 79,
     };
 
     /// Build a version explicitly (handy for `Hello` probes in tests).
@@ -1163,6 +1163,9 @@ pub enum WindowAction {
     ToggleAbove,
     /// Always on Visible Workspace (on every workspace), on or off.
     ToggleSticky,
+    /// Hide from Screen Sharing, on or off (gsettings org.tuna.shell.privacy capture-exclusion).
+    /// Marked windows and their transients are excluded from screencasts, screenshots, and preview UI.
+    ToggleCaptureExclusion,
     /// Floating, or leave floating (scroll-mode layer).
     ToggleWindowFloating,
     /// Open the window menu at the window's corner (Alt+Space).
@@ -1460,6 +1463,8 @@ pub enum Message {
         /// Whether there is a workspace to its left, and to its right.
         workspace_left: bool,
         workspace_right: bool,
+        /// Whether the window is excluded from screen capture.
+        capture_excluded: bool,
     },
     /// Compositor-to-shell: a workspace key switched workspaces outside
     /// the overview; the shell shows GNOME's switcher popup. Sits last.
@@ -3500,11 +3505,11 @@ mod tests {
     }
 
     #[test]
-    fn current_version_is_0_78() {
-        assert_eq!(CURRENT_VERSION, ProtocolVersion::new(0, 78));
+    fn current_version_is_0_79() {
+        assert_eq!(CURRENT_VERSION, ProtocolVersion::new(0, 79));
         // A 0.77 shell still negotiates; a newer minor does not.
         assert!(ProtocolVersion::new(0, 77).is_compatible_with(&CURRENT_VERSION));
-        assert!(!ProtocolVersion::new(0, 79).is_compatible_with(&CURRENT_VERSION));
+        assert!(!ProtocolVersion::new(0, 80).is_compatible_with(&CURRENT_VERSION));
     }
 
     #[test]

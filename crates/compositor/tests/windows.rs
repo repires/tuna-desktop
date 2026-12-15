@@ -9194,12 +9194,24 @@ fn window_action_toggle_window_floating_scroll_mode() {
     // Set session to Scroll mode
     f.comp.state.mode = SessionMode::Scroll;
     // Apply floating layout first
-    f.manager.apply_layout(f.comp.state, f.id_a, WindowLayout::Floating);
+    f.manager
+        .apply_layout(f.comp.state, f.id_a, WindowLayout::Floating);
     // Toggle floating window
-    f.manager.window_action(&mut f.comp.state, f.id_a, WindowAction::ToggleWindowFloating);
-    assert_eq!(f.manager.window_layout(f.id_a), Some(WindowLayout::Floating));
+    f.manager.window_action(
+        &mut f.comp.state,
+        f.id_a,
+        WindowAction::ToggleWindowFloating,
+    );
+    assert_eq!(
+        f.manager.window_layout(f.id_a),
+        Some(WindowLayout::Floating)
+    );
     // Toggle again
-    f.manager.window_action(&mut f.comp.state, f.id_a, WindowAction::ToggleWindowFloating);
+    f.manager.window_action(
+        &mut f.comp.state,
+        f.id_a,
+        WindowAction::ToggleWindowFloating,
+    );
     assert_eq!(f.manager.window_layout(f.id_a), Some(WindowLayout::Strip));
 }
 
@@ -9209,11 +9221,26 @@ fn window_action_toggle_window_floating_gnome_mode() {
     // Set session to Gnome mode (default)
     f.comp.state.mode = SessionMode::Gnome;
     // Apply floating layout first
-    f.manager.apply_layout(f.comp.state, f.id_a, WindowLayout::Floating);
+    f.manager
+        .apply_layout(f.comp.state, f.id_a, WindowLayout::Floating);
     // Toggle floating window
-    f.manager.window_action(&mut f.comp.state, f.id_a, WindowAction::ToggleWindowFloating);
-    assert_eq!(f.manager.window_layout(f.id_a), Some(WindowLayout::Floating));
+    f.manager.window_action(
+        &mut f.comp.state,
+        f.id_a,
+        WindowAction::ToggleWindowFloating,
+    );
+    assert_eq!(
+        f.manager.window_layout(f.id_a),
+        Some(WindowLayout::Floating)
+    );
     // Toggle again
-    f.manager.window_action(&mut f.comp.state, f.id_a, WindowAction::ToggleWindowFloating);
-    assert_eq!(f.manager.window_layout(f.id_a), Some(WindowLayout::Maximized));
+    f.manager.window_action(
+        &mut f.comp.state,
+        f.id_a,
+        WindowAction::ToggleWindowFloating,
+    );
+    assert_eq!(
+        f.manager.window_layout(f.id_a),
+        Some(WindowLayout::Maximized)
+    );
 }

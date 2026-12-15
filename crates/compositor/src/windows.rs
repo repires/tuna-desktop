@@ -136,6 +136,8 @@ struct ManagedWindow {
     /// Hidden (GNOME's minimize): off the screen and out of focus, still
     /// in the overview and Alt+Tab; activating it brings it back.
     minimized: bool,
+    /// Capture exclusion: off by default, mark window to be excluded from screen captures, screenshots, and UI previews
+    capture_excluded: bool,
     /// Always on Top: stacked above every window without it.
     above: bool,
     /// Always on Visible Workspace: shown on every workspace.
@@ -6867,6 +6869,11 @@ impl WindowManager {
             .is_some_and(|w| w.layout == WindowLayout::Maximized)
     }
 
+    /// Whether `id` is excluded from screen capture.
+    pub fn is_capture_excluded(&self, id: u64) -> bool {
+        self.windows.get(&id).is_some_and(|w| w.capture_excluded)
+    }
+
     /// Carry out one of GNOME's window-menu actions on `id`.
     pub fn window_action(
         &mut self,
@@ -6956,6 +6963,12 @@ impl WindowManager {
                     window.above = !window.above;
                 }
                 self.keep_above_on_top();
+                true
+            }
+            WindowAction::ToggleCaptureExclusion => {
+                if let Some(window) = self.windows.get_mut(&id) {
+                    window.capture_excluded = !window.capture_excluded;
+                }
                 true
             }
             WindowAction::MoveToWorkspaceLeft | WindowAction::MoveToWorkspaceRight => {

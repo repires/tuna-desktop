@@ -612,7 +612,11 @@ fn specs() -> Vec<Spec> {
             window("maximize-vertically", W::MaximizeVertically, vec![]),
             window("maximize-horizontally", W::MaximizeHorizontally, vec![]),
             window("show-desktop", W::ToggleShowDesktop, vec![]),
-            window("toggle-floating", W::ToggleWindowFloating, vec!["<Super><Shift>f"]),
+            window(
+                "toggle-floating",
+                W::ToggleWindowFloating,
+                vec!["<Super><Shift>f"],
+            ),
             window(
                 "move-to-monitor-left",
                 W::MoveToMonitor { direction: D::Left },

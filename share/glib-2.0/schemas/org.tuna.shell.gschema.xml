@@ -878,4 +878,15 @@
       </description>
     </key>
   </schema>
+  <schema id="org.tuna.shell.privacy" path="/org/tuna/shell/privacy/">
+    <key name="capture-exclusion" type="b">
+      <default>false</default>
+      <summary>Exclude window from screen capture</summary>
+      <description>
+        When true, this window is excluded from screen cast,
+        screenshot, and UI preview. Windows marked as excluded will
+        not appear in screencasts, screenshots, or UI previews.
+      </description>
+    </key>
+  </schema>
 </schemalist>

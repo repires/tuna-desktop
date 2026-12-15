@@ -1443,6 +1443,7 @@ impl ControlClient {
                 sticky,
                 workspace_left,
                 workspace_right,
+                capture_excluded,
             } => Ok(Handled::WindowMenu(WindowMenuRequest {
                 window,
                 x,
@@ -1452,6 +1453,7 @@ impl ControlClient {
                 sticky,
                 workspace_left,
                 workspace_right,
+                capture_excluded,
             })),
             Message::PointerOutput { name } => {
                 self.pointer_output = name;
@@ -1818,6 +1820,7 @@ pub struct WindowMenuRequest {
     pub sticky: bool,
     pub workspace_left: bool,
     pub workspace_right: bool,
+    pub capture_excluded: bool,
 }
 
 /// Where to show gnome-shell's close dialog: over the frame of a window

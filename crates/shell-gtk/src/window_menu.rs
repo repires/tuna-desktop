@@ -70,6 +70,12 @@ pub fn rows(req: &WindowMenuRequest) -> Vec<Row> {
             true,
             req.sticky,
         ),
+        row(
+            "Hide from Screen Sharing",
+            Item::Action(WindowAction::ToggleCaptureExclusion),
+            true,
+            req.capture_excluded,
+        ),
     ];
     // A window on every workspace has nowhere to move to.
     if req.workspace_left && !req.sticky {
