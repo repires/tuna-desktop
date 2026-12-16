@@ -52,6 +52,7 @@ depends=(
     'pipewire'
     # Interpreter of the shipped /usr/libexec/tuna-geoclue-agent-policy.
     'python'
+    'malcontent'
     'seatd'
     'sound-theme-freedesktop'
     'systemd-libs'
