@@ -8760,7 +8760,7 @@ impl Runtime {
                 }
                 let pointer = drm.pointer();
                 let crate::drm::DrmBackend {
-                    renderer, outputs, ..
+                    renderer, outputs, drm: drm_device, ..
                 } = &mut **drm;
                 // What each output's frame draws, for presentation
                 // feedback at its page flip (#89): a surface belongs to
@@ -9168,10 +9168,83 @@ impl Runtime {
                                     &decor,
                                     &previews,
                                 )?;
+                                // Hardware cursor plane: try to offload cursor to KMS plane
+                                // Disable cursor plane on rotated/scaled outputs (plane doesn't support transform)
+                                let cursor_plane_usable = out.transform == Transform::Normal
+                                    && (out.scale - 1.0).abs() < f64::EPSILON;
+                                let cursor_on_this_output = !locked
+                                    && cursor_plane_usable
+                                    && pointer.x >= view.offset.x as f64
+                                    && pointer.y >= view.offset.y as f64
+                                    && pointer.x < (view.offset.x + out.logical_size().0) as f64
+                                    && pointer.y < (view.offset.y + out.logical_size().1) as f64;
+                                let cursor_handled_by_plane = if out.can_use_cursor_plane() && cursor_on_this_output {
+                                    // Convert pointer from global logical to output physical
+                                    let pointer_physical = crate::orientation::transform_point(
+                                        out.transform,
+                                        (
+                                            ((pointer.x - view.offset.x) * view.scale) as i32,
+                                            ((pointer.y - view.offset.y) * view.scale) as i32,
+                                        ).into(),
+                                        out.size,
+                                    );
+                                    // Get current cursor image for hardware plane
+                                    let cursor_handled = if let Some((cursor_image, hotspot)) = cursor.current_cursor_image(&cursor_what, view.scale, cursor_now) {
+                                        // Check if cursor image fits in cursor plane
+                                        if cursor_image.width <= out.cursor_plane.as_ref().map(|cp| cp.max_size.w).unwrap_or(0)
+                                            && cursor_image.height <= out.cursor_plane.as_ref().map(|cp| cp.max_size.h).unwrap_or(0)
+                                        {
+                                            // Upload cursor image to cursor plane buffer
+                                            let hotspot_physical = Point::from((hotspot.x.round() as i32, hotspot.y.round() as i32));
+                                            if let Some(cursor_plane) = &mut out.cursor_plane {
+                                                if let Some(ref mut buffer) = cursor_plane.current_buffer {
+                                                    if cursor_image.upload_to_gbm_buffer(buffer).is_ok() {
+                                                        // Update cursor position (adjust for hotspot)
+                                                        let cursor_pos = Point::from((
+                                                            pointer_physical.x - hotspot_physical.x,
+                                                            pointer_physical.y - hotspot_physical.y,
+                                                        ));
+                                                        let _ = out.update_cursor_position(cursor_pos);
+                                                        let _ = out.refresh_cursor_framebuffer(hotspot_physical);
+                                                        let _ = out.set_cursor_visible(true);
+                                                        // Commit cursor plane using DrmSurface
+                                                        let _ = out.commit_cursor_plane(out.surface.surface());
+                                                        true // Cursor handled by plane
+                                                    } else {
+                                                        false
+                                                    }
+                                                } else {
+                                                    false
+                                                }
+                                            } else {
+                                                false
+                                            }
+                                        } else {
+                                            false // Cursor too large for plane
+                                        }
+                                    } else {
+                                        false
+                                    };
+                                    // Hide cursor plane on failure
+                                    if !cursor_handled {
+                                        let _ = out.set_cursor_visible(false);
+                                        let _ = out.commit_cursor_plane(out.surface.surface());
+                                    }
+                                    cursor_handled
+                                } else {
+                                    // Hide cursor plane if it exists but cursor not on this output or plane disabled
+                                    if out.can_use_cursor_plane() {
+                                        let _ = out.set_cursor_visible(false);
+                                        let _ = out.commit_cursor_plane(out.surface.surface());
+                                    }
+                                    false
+                                };
                                 // The pointer on top (no host cursor on bare
                                 // hardware); hidden while locked (#342).
-                                crate::cursor::draw(&mut frame, &cursor, view.scale, &damage)
-                                    .map_err(|e| RuntimeError::Dispatch(e.to_string()))?;
+                                if !cursor_handled_by_plane {
+                                    crate::cursor::draw(&mut frame, &cursor, view.scale, &damage)
+                                        .map_err(|e| RuntimeError::Dispatch(e.to_string()))?;
+                                }
                                 drew
                             }
                         };
