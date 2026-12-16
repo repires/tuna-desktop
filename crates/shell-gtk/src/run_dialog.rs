@@ -246,11 +246,12 @@ pub struct RunDialog {
     command_error: Cell<bool>,
     history: RefCell<History>,
     shell_settings: Option<gio::Settings>,
+    parental_enabled: Rc<Cell<bool>>,
     completer: gio::FilenameCompleter,
 }
 
 impl RunDialog {
-    pub fn new(app: &gtk::Application) -> Rc<Self> {
+    pub fn new(app: &gtk::Application, parental_enabled: Rc<Cell<bool>>) -> Rc<Self> {
         let window = gtk::Window::new();
         window.set_application(Some(app));
         window.set_title(Some(TITLE));
@@ -302,6 +303,7 @@ impl RunDialog {
             command_error: Cell::new(false),
             history: RefCell::new(History::new(items, HISTORY_LIMIT)),
             shell_settings,
+            parental_enabled,
             completer,
         });
         if let Some(settings) = ui.shell_settings.as_ref() {
@@ -405,6 +407,12 @@ impl RunDialog {
         self.command_error.set(false);
         if !crate::lockdown::read().entry_visibility().run_command {
             eprintln!("tuna-shell-gtk: run dialog refused by administrator policy");
+            return false;
+        }
+        // ponytail: the parental session is locked by now; this only covers
+        // an already-open dialog or a race, like the lockdown gate above.
+        if self.parental_enabled.get() {
+            eprintln!("tuna-shell-gtk: run dialog refused by parental lock");
             return false;
         }
         self.fade.present();

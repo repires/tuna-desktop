@@ -375,6 +375,8 @@ pub struct ControlClient {
     input_method_admission: InputMethodAdmission,
     wellbeing_applied: Option<(bool, bool)>,
     wellbeing_pending: Option<(u64, (bool, bool), Instant)>,
+    parental_lock_applied: Option<bool>,
+    parental_lock_pending: Option<(u64, bool, Instant)>,
     /// The read half reached end-of-file or failed: nothing more will
     /// arrive on this connection.
     closed: bool,
@@ -429,6 +431,8 @@ impl ControlClient {
             input_method_admission: InputMethodAdmission::AwaitHello,
             wellbeing_applied: None,
             wellbeing_pending: None,
+            parental_lock_applied: None,
+            parental_lock_pending: None,
             closed: false,
             bus_name: None,
         })
@@ -834,6 +838,36 @@ impl ControlClient {
         let id = self.set_wellbeing_effects(grayscale, fade)?;
         self.wellbeing_applied = None;
         self.wellbeing_pending = Some((id, pair, Instant::now() + Duration::from_secs(5)));
+        Ok(false)
+    }
+
+    /// Send the parental-controls lock state in one protocol command.
+    pub fn set_parental_lock(&mut self, locked: bool) -> Result<u64, ControlError> {
+        let id = self.alloc_request_id();
+        self.write_message(&Message::Command {
+            id,
+            kind: CommandKind::SetParentalLock { locked },
+        })?;
+        Ok(id)
+    }
+
+    /// Reconcile desired parental-lock state with a correlated Applied
+    /// result in this connection generation. Mirrors
+    /// [`reconcile_wellbeing_effects`](Self::reconcile_wellbeing_effects).
+    pub fn reconcile_parental_lock(&mut self, locked: bool) -> Result<bool, ControlError> {
+        if let Some((_, pending_locked, deadline)) = self.parental_lock_pending {
+            if pending_locked == locked && Instant::now() < deadline {
+                return Ok(false);
+            }
+            self.parental_lock_pending = None;
+        }
+        if self.parental_lock_applied == Some(locked) {
+            return Ok(true);
+        }
+        let id = self.set_parental_lock(locked)?;
+        self.parental_lock_applied = None;
+        self.parental_lock_pending =
+            Some((id, locked, Instant::now() + Duration::from_secs(5)));
         Ok(false)
     }
 
@@ -1302,6 +1336,8 @@ impl ControlClient {
                 self.native_outputs.clear();
                 self.wellbeing_applied = None;
                 self.wellbeing_pending = None;
+                self.parental_lock_applied = None;
+                self.parental_lock_pending = None;
                 self.read_buf.clear();
                 self.revision = None;
                 self.needs_snapshot = true;
@@ -1408,6 +1444,14 @@ impl ControlClient {
                         self.wellbeing_pending = None;
                         if matches!(status, tuna_shell_control::CommandStatus::Applied) {
                             self.wellbeing_applied = Some(pair);
+                        }
+                    }
+                }
+                if let Some((pending_id, pending_locked, _)) = self.parental_lock_pending {
+                    if pending_id == id {
+                        self.parental_lock_pending = None;
+                        if matches!(status, tuna_shell_control::CommandStatus::Applied) {
+                            self.parental_lock_applied = Some(pending_locked);
                         }
                     }
                 }
@@ -1735,6 +1779,8 @@ impl ControlClient {
         self.auth_needs_snapshot = true;
         self.wellbeing_applied = None;
         self.wellbeing_pending = None;
+        self.parental_lock_applied = None;
+        self.parental_lock_pending = None;
         self.read_buf.clear();
         self.revision = None;
         self.needs_snapshot = true;

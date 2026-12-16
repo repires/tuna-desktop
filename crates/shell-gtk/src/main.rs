@@ -3647,12 +3647,17 @@ fn build(app: &adw::Application) {
     // Test builds compile the module for its unit tests but never start
     // the live runtime (it owns process timers and the real history file).
     // The 0.35 control client reconciles effects with Applied responses.
+    // Parental lock (protocol 0.80): wellbeing flips the guard and locks;
+    // the run dialog reads it. Declared outside cfg for its call site.
+    let parental_enabled: Rc<Cell<bool>> = Rc::new(Cell::new(false));
     #[cfg(not(test))]
     {
         let notices = notify.clone();
         let (show_countdown, hide_countdown) = osd_ui.countdown_hooks();
         let lock_shell = shell.clone();
         let effect_shell = shell.clone();
+        let parental_shell = shell.clone();
+        let parental_cell = parental_enabled.clone();
         let action_notices = notify.clone();
         let register_notices = notify.clone();
         let drop_notices = notify.clone();
@@ -3729,13 +3734,21 @@ fn build(app: &adw::Application) {
                 }),
                 show_countdown,
                 hide_countdown,
-                lock: Rc::new(move || {
-                    if let Some(control) = lock_shell.borrow_mut().control.as_mut() {
-                        if let Err(e) = control.lock() {
-                            eprintln!("tuna-shell-gtk: wellbeing: lock failed: {e}");
-                        }
+            lock: Rc::new(move || {
+                if let Some(control) = lock_shell.borrow_mut().control.as_mut() {
+                    if let Err(e) = control.lock() {
+                        eprintln!("tuna-shell-gtk: wellbeing: lock failed: {e}");
                     }
-                }),
+                }
+            }),
+            parental_lock: Rc::new(move |locked: bool| {
+                parental_cell.set(locked);
+                if let Some(control) = parental_shell.borrow_mut().control.as_mut() {
+                    if let Err(e) = control.set_parental_lock(locked) {
+                        eprintln!("tuna-shell-gtk: wellbeing: parental lock send failed: {e}");
+                    }
+                }
+            }),
             },
             break_queue,
         );
@@ -3788,7 +3801,7 @@ fn build(app: &adw::Application) {
     // GNOME's workspace switcher popup.
     let workspace_popup = ws_popup::WorkspacePopup::new(app.upcast_ref());
     // GNOME's Run a Command dialog (Alt+F2, #357 lockdown gate inside).
-    let run_dialog = run_dialog::RunDialog::new(app.upcast_ref());
+    let run_dialog = run_dialog::RunDialog::new(app.upcast_ref(), parental_enabled.clone());
     // Tuna's Super+? keyboard shortcuts overlay.
     let shortcuts_overlay = shortcuts_overlay::ShortcutsOverlay::new(app.upcast_ref());
 

@@ -363,6 +363,7 @@ pub struct Session<'a> {
     /// Latest `SetInputSettings` from the shell, drained by the hub.
     input_settings: Option<tuna_shell_control::InputSettings>,
     wellbeing_effects: Option<(bool, bool)>,
+    parental_lock: Option<bool>,
     blur_windows: Option<crate::background_effect::WindowBlurPolicy>,
     blur_style: Option<(u32, u32)>,
     dock_pressure: Option<u32>,
@@ -499,6 +500,7 @@ impl<'a> Session<'a> {
             auth_cancel: false,
             input_settings: None,
             wellbeing_effects: None,
+            parental_lock: None,
             blur_windows: None,
             blur_style: None,
             dock_pressure: None,
@@ -1197,6 +1199,17 @@ impl<'a> Session<'a> {
                 kind: CommandKind::SetWellbeingEffects { grayscale, fade },
             } => {
                 self.wellbeing_effects = Some((grayscale, fade));
+                self.conn.write_frame(&Message::CommandResult {
+                    id,
+                    status: CommandStatus::Applied,
+                })?;
+                Ok(Handled::CommandResult { id, applied: true })
+            }
+            Message::Command {
+                id,
+                kind: CommandKind::SetParentalLock { locked },
+            } => {
+                self.parental_lock = Some(locked);
                 self.conn.write_frame(&Message::CommandResult {
                     id,
                     status: CommandStatus::Applied,
@@ -2057,7 +2070,9 @@ fn apply_command(
         | CommandKind::PadOsdClosed { .. }
         | CommandKind::CloseMenuUnanimated
         | CommandKind::RespondCloseDialog { .. }
+        | CommandKind::SetParentalLock { .. }
         | CommandKind::WakeUpScreen
+
         | CommandKind::DeclareBusName { .. }
         | CommandKind::BeginStartupSequence { .. }
         | CommandKind::StopRemoteAccess { .. }
@@ -2127,6 +2142,8 @@ pub struct PollOutcome {
     /// GNOME input settings the shell sent, if any.
     pub input_settings: Option<tuna_shell_control::InputSettings>,
     pub wellbeing_effects: Option<(bool, bool)>,
+    /// Malcontent parental-controls limit (#1637), when the shell sent it.
+    pub parental_lock: Option<bool>,
     /// Which windows to blur behind as a whole, when the shell changed it.
     pub blur_windows: Option<crate::background_effect::WindowBlurPolicy>,
     /// Blur my Shell's sigma and brightness (thousandths), when changed.
@@ -3282,6 +3299,9 @@ impl ControlHub {
                     }
                     if let Some(effects) = session.wellbeing_effects.take() {
                         outcome.wellbeing_effects = Some(effects);
+                    }
+                    if let Some(locked) = session.parental_lock.take() {
+                        outcome.parental_lock = Some(locked);
                     }
                     if let Some(policy) = session.blur_windows.take() {
                         outcome.blur_windows = Some(policy);

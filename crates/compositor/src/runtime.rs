@@ -1126,6 +1126,8 @@ pub struct Runtime {
     /// GNOME's input settings as last applied (#60).
     input_settings: tuna_shell_control::InputSettings,
     wellbeing_effects: crate::wellbeing_effects::Effects,
+    /// Malcontent parental-controls limit (#1637): unlocks refused while true.
+    parental_locked: bool,
     /// GNOME's keyboard accessibility aids, ahead of everything else (#350).
     input_aids: aids::RuntimeAids,
     /// Pointer motion waiting for its output frame (Mutter's stage
@@ -2097,6 +2099,7 @@ impl Runtime {
             scale: clamp_scale(session.scale),
             input_settings: Default::default(),
             wellbeing_effects: Default::default(),
+            parental_locked: false,
             input_aids: aids::RuntimeAids::default(),
             motion_queue: crate::motion_coalesce::MotionCoalescer::new(),
             osk: osk::RuntimeOsk::default(),
@@ -2689,7 +2692,12 @@ impl Runtime {
     }
 
     fn apply_verified_unlock(&mut self, epoch: u64) -> bool {
-        if !self.is_locked() || !self.unlock_slot.grant(&self.unlock_generation, epoch) {
+        // Parental-controls session limit (#1637): no verified unlock
+        // clears the lock until the shell ends the limit.
+        if self.parental_locked
+            || !self.is_locked()
+            || !self.unlock_slot.grant(&self.unlock_generation, epoch)
+        {
             return false;
         }
         self.release_lock();
@@ -2741,7 +2749,9 @@ impl Runtime {
     /// applied.
     #[cfg(feature = "drm")]
     fn unlock_for_logind(&mut self) {
-        if !self.is_locked() {
+        // Parental-controls session limit (#1637): logind unlock refused
+        // until the shell clears the limit at the next session start.
+        if self.parental_locked || !self.is_locked() {
             return;
         }
         self.unlock_slot.release_by_session(&self.unlock_generation);
@@ -7169,6 +7179,9 @@ impl Runtime {
                 self.animation_clock.now(),
                 self.input_settings.motion,
             );
+        }
+        if let Some(locked) = outcome.parental_lock {
+            self.parental_locked = locked;
         }
         if let Some((x, y)) = outcome.screenshot_pointer {
             self.move_screenshot_pointer(x, y);

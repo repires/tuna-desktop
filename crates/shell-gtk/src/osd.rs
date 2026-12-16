@@ -422,6 +422,7 @@ mod gtk_countdown_tests {
             on_notice_action: Rc::new(|_, _, _| {}),
             drop_notice_actions: Rc::new(|_| {}),
             break_action: Rc::new(|_| {}),
+            parental_lock: Rc::new(|_| {}),
             effect_hook: Rc::new(|_, _| false),
         };
         let mut effect = EffectState::default();

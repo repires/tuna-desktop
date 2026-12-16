@@ -345,9 +345,13 @@ impl ProtocolVersion {
     /// (`XF86RotateWindows`, #1536), rotating the built-in panel to its next
     /// transform as a temporary display configuration. Positional postcard
     /// peers must ship together.
+    /// `0.80` appends `CommandKind::SetParentalLock`: the shell's malcontent
+    /// parental-controls session-limit state, telling the compositor to
+    /// refuse unlocks while the limit is in effect (#1637). Positional
+    /// postcard peers must ship together.
     pub const CURRENT: Self = Self {
         major: 0,
-        minor: 79,
+        minor: 80,
     };
 
     /// Build a version explicitly (handy for `Hello` probes in tests).
@@ -725,6 +729,11 @@ pub enum CommandKind {
     /// step the built-in panel to its next transform as a temporary display
     /// configuration. Denied while locked.
     RotateMonitor,
+    /// Since 0.80: malcontent parental-controls session-limit state
+    /// (gnome-shell 51 `TimeLimitsManager` parental lock, #1637): while
+    /// `locked`, the compositor refuses unlocks until the next session
+    /// start. Never denied while locked; it is the lock guard itself.
+    SetParentalLock { locked: bool },
 }
 
 /// mutter 51 `MetaMonitorSwitchConfigType`, in its order.
@@ -3506,11 +3515,11 @@ mod tests {
     }
 
     #[test]
-    fn current_version_is_0_79() {
-        assert_eq!(CURRENT_VERSION, ProtocolVersion::new(0, 79));
-        // A 0.78 shell still negotiates; a newer minor does not.
-        assert!(ProtocolVersion::new(0, 78).is_compatible_with(&CURRENT_VERSION));
-        assert!(!ProtocolVersion::new(0, 80).is_compatible_with(&CURRENT_VERSION));
+    fn current_version_is_0_80() {
+        assert_eq!(CURRENT_VERSION, ProtocolVersion::new(0, 80));
+        // A 0.79 shell still negotiates; a newer minor does not.
+        assert!(ProtocolVersion::new(0, 79).is_compatible_with(&CURRENT_VERSION));
+        assert!(!ProtocolVersion::new(0, 81).is_compatible_with(&CURRENT_VERSION));
     }
 
     #[test]
@@ -3850,6 +3859,29 @@ mod tests {
                     "trailing fields must not be silently accepted"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn parental_lock_roundtrips_strictly_decoded() {
+        for locked in [false, true] {
+            let msg = Message::Command {
+                id: 72,
+                kind: CommandKind::SetParentalLock { locked },
+            };
+            roundtrip(&msg);
+            let mut frame = encode_frame(&msg);
+            let n = frame.len();
+            frame[n - 1] = 2; // postcard bool accepts only 0/1
+            assert!(decode_frame(&frame).is_err());
+            let mut frame = encode_frame(&msg);
+            frame.push(0);
+            let body_len = (frame.len() - 4) as u32;
+            frame[..4].copy_from_slice(&body_len.to_le_bytes());
+            assert!(
+                decode_frame(&frame).is_err(),
+                "trailing fields must not be silently accepted"
+            );
         }
     }
 
