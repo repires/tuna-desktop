@@ -445,7 +445,7 @@ may pick on Tuna; Compass never requires it.
 | History header + Clear All | `Clear`; does not touch the current clipboard | 1 |
 | Row copy button / activating a row | `Activate`: the entry becomes the clipboard; the popover closes | 1 |
 | Password row: dots, key icon, eye | `Sensitive` kind with no preview; the eye (`Show password`) sends `Reveal`, the compositor answers `ClipboardRevealed` once, and the text shows until the popover closes | 1 |
-| URL row: globe, dimmed scheme | `Url` kind; scheme in a `dim-label` span | 1 |
+| URL row: globe, dimmed scheme | `Url` kind; scheme in a `dimmed` span | 1 |
 | Picture row: thumbnail | `Image` kind, ≤ 96 px thumbnail made in the compositor with pure-Rust decoders (as `tuna-wallpaper` uses; subject to the crate-boundary check), images ≤ 16 MiB | 3 |
 | Two-line text preview | Preview limited to two lines and ellipsized | 1 |
 | Expiry "after a few hours" | `max-age` default 180 minutes | 1 |

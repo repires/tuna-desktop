@@ -268,7 +268,7 @@ impl AuthUi {
                     if let Some(subtitle) = &choice.subtitle {
                         let label = gtk::Label::new(Some(subtitle));
                         label.set_xalign(0.0);
-                        label.add_css_class("dim-label");
+                        label.add_css_class("dimmed");
                         item.append(&label);
                     }
                     let row = gtk::ListBoxRow::new();

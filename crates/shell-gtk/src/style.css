@@ -2453,8 +2453,8 @@ popover.tuna-clipboard .clipboard-content {
 popover.tuna-clipboard .clipboard-heading {
   font-weight: bold;
   font-size: 0.9em;
-  color: rgba(255, 255, 255, 0.7);
-  margin-top: 4px;
+  color: alpha(@popover_fg_color, 0.7);
+  margin-top: 6px;
 }
 popover.tuna-clipboard .clipboard-item {
   padding: 6px 8px;
@@ -2462,11 +2462,11 @@ popover.tuna-clipboard .clipboard-item {
 }
 popover.tuna-clipboard .clipboard-item-thumb {
   border-radius: 6px;
-  background-color: rgba(255, 255, 255, 0.06);
+  background-color: alpha(@view_fg_color, 0.06);
 }
 popover.tuna-clipboard textview.clipboard-edit-view {
-  background-color: rgba(255, 255, 255, 0.06);
-  color: #ffffff;
+  background-color: alpha(@view_fg_color, 0.06);
+  color: @view_fg_color;
   border-radius: 10px;
   padding: 8px;
 }

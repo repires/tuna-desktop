@@ -285,7 +285,7 @@ impl Clipboard {
         list.add_css_class("clipboard-history");
         list.update_property(&[gtk::accessible::Property::Label("Clipboard history")]);
         let empty = gtk::Label::new(Some("Nothing copied yet"));
-        empty.add_css_class("dim-label");
+        empty.add_css_class("dimmed");
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .propagate_natural_height(true)
@@ -300,8 +300,8 @@ impl Clipboard {
         let edit_header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         let edit_back = gtk::Button::from_icon_name("go-previous-symbolic");
         edit_back.add_css_class("flat");
-        edit_back.update_property(&[gtk::accessible::Property::Label("Back")]);
-        edit_back.set_tooltip_text(Some("Back"));
+        edit_back.update_property(&[gtk::accessible::Property::Label(&crate::i18n::tr("Back"))]);
+        edit_back.set_tooltip_text(Some(&crate::i18n::tr("Back")));
         edit_header.append(&edit_back);
         let edit_heading = heading("Edit Clipboard");
         edit_heading.set_hexpand(true);
@@ -672,8 +672,8 @@ impl Clipboard {
         }
         let edit = gtk::Button::from_icon_name("document-edit-symbolic");
         edit.add_css_class("flat");
-        edit.update_property(&[gtk::accessible::Property::Label("Edit")]);
-        edit.set_tooltip_text(Some("Edit"));
+        edit.update_property(&[gtk::accessible::Property::Label(&crate::i18n::tr("Edit"))]);
+        edit.set_tooltip_text(Some(&crate::i18n::tr("Edit")));
         let (weak, id) = (Rc::downgrade(self), item.id);
         edit.connect_clicked(move |_| {
             if let Some(this) = weak.upgrade() {
@@ -697,8 +697,10 @@ impl Clipboard {
         });
         eye.add_css_class("flat");
         eye.set_active(shown);
-        eye.update_property(&[gtk::accessible::Property::Label("Show password")]);
-        eye.set_tooltip_text(Some("Show password"));
+        eye.update_property(&[gtk::accessible::Property::Label(&crate::i18n::tr(
+            "Show password",
+        ))]);
+        eye.set_tooltip_text(Some(&crate::i18n::tr("Show password")));
         let (weak, id) = (Rc::downgrade(self), item.id);
         eye.connect_toggled(move |eye| {
             let Some(this) = weak.upgrade() else {
@@ -731,15 +733,17 @@ impl Clipboard {
         let current = self.state.borrow().0.clone();
         let Some(item) = current else {
             let none = gtk::Label::new(Some("The clipboard is empty"));
-            none.add_css_class("dim-label");
+            none.add_css_class("dimmed");
             none.set_xalign(0.0);
             self.current.append(&none);
             return;
         };
         let clear = gtk::Button::from_icon_name("edit-clear-symbolic");
         clear.add_css_class("flat");
-        clear.update_property(&[gtk::accessible::Property::Label("Clear clipboard")]);
-        clear.set_tooltip_text(Some("Clear clipboard"));
+        clear.update_property(&[gtk::accessible::Property::Label(&crate::i18n::tr(
+            "Clear clipboard",
+        ))]);
+        clear.set_tooltip_text(Some(&crate::i18n::tr("Clear clipboard")));
         let send = self.send.clone();
         clear.connect_clicked(move |_| send(ClipboardHistoryAction::ClearCurrent));
         let revealed = self.revealed.borrow().get(&item.id).cloned();
@@ -774,8 +778,8 @@ impl Clipboard {
         for item in shown {
             let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
             copy.add_css_class("flat");
-            copy.update_property(&[gtk::accessible::Property::Label("Copy")]);
-            copy.set_tooltip_text(Some("Copy"));
+            copy.update_property(&[gtk::accessible::Property::Label(&crate::i18n::tr("Copy"))]);
+            copy.set_tooltip_text(Some(&crate::i18n::tr("Copy")));
             let row = gtk::ListBoxRow::new();
             row.set_widget_name(&format!("clip-{}", item.id));
             let revealed = self.revealed.borrow().get(&item.id).cloned();
@@ -851,7 +855,7 @@ fn item_row(
         icon.set_valign(gtk::Align::Center);
         row.append(&icon);
     }
-    let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let text = gtk::Box::new(gtk::Orientation::Vertical, 6);
     text.set_hexpand(true);
     let title_label = gtk::Label::new(Some(&revealed.map_or_else(|| title(item), str::to_owned)));
     title_label.set_xalign(0.0);
@@ -869,7 +873,7 @@ fn item_row(
         copied(item.copied_at, clock)
     )));
     subtitle.set_xalign(0.0);
-    subtitle.add_css_class("dim-label");
+    subtitle.add_css_class("dimmed");
     subtitle.add_css_class("caption");
     text.append(&subtitle);
     row.append(&text);
