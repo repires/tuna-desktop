@@ -29,6 +29,7 @@ use smithay::backend::drm::{
     DrmDevice, DrmDeviceFd, DrmDeviceNotifier, DrmEvent, DrmEventMetadata, DrmEventTime,
     GbmBufferedSurface,
 };
+use smithay::backend::drm::{plane, Planes, PlaneInfo, PlaneType};
 use smithay::backend::egl::{EGLContext, EGLDisplay};
 use smithay::backend::input::{Event, InputEvent, KeyState, KeyboardKeyEvent, PointerMotionEvent};
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
@@ -44,6 +45,7 @@ use smithay::reexports::input::event::TabletToolEvent;
 use smithay::reexports::input::Libinput;
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Logical, Physical, Point, Rectangle, Size};
+use smithay::reexports::drm::control::plane as drm_plane;
 
 use crate::windows::ManagerInput;
 
@@ -151,6 +153,34 @@ pub struct DrmOutput {
     privacy: privacy::PrivacyScreen,
     /// The CRTC takes no white point: the renderer tints instead.
     pub tint_fallback: bool,
+    /// Hardware cursor plane support
+    pub cursor_plane: Option<CursorPlane>,
+}
+
+/// Hardware cursor plane state for an output
+pub struct CursorPlane {
+    /// The cursor plane handle
+    pub handle: drm_plane::Handle,
+    /// Maximum cursor size supported by the plane
+    pub max_size: Size<u32, Physical>,
+    /// Current cursor buffer being displayed
+    pub current_buffer: Option<smithay::backend::allocator::gbm::GbmBuffer>,
+    /// Pending cursor buffer to be applied on next commit
+    pub pending_buffer: Option<smithay::backend::allocator::gbm::GbmBuffer>,
+    /// Framebuffer exporter for cursor buffers
+    pub framebuffer_exporter: smithay::backend::drm::exporter::gbm::GbmFramebufferExporter<DrmDeviceFd>,
+    /// Current cursor framebuffer (from exporter)
+    pub current_framebuffer: Option<smithay::backend::drm::exporter::gbm::GbmFramebuffer>,
+    /// Pending cursor framebuffer
+    pub pending_framebuffer: Option<smithay::backend::drm::exporter::gbm::GbmFramebuffer>,
+    /// Current cursor hotspot
+    pub hotspot: Point<i32, Physical>,
+    /// Current cursor position in output physical coordinates
+    pub position: Point<i32, Physical>,
+    /// Whether cursor plane is currently visible
+    pub visible: bool,
+    /// Whether cursor plane updates are enabled (disabled during constraints/rotation)
+    pub enabled: bool,
 }
 
 /// Mutter's mode spec of a kernel mode: resolution, refresh rate as
@@ -215,6 +245,146 @@ impl DrmOutput {
     /// 90°/270° rotation).
     pub fn logical_size(&self) -> (i32, i32) {
         crate::orientation::logical_extent(self.size.w, self.size.h, self.scale, self.transform)
+    }
+
+    /// Check if cursor plane can be used on this output
+    pub fn can_use_cursor_plane(&self) -> bool {
+        self.cursor_plane.as_ref().is_some_and(|cp| cp.enabled)
+    }
+
+    /// Update cursor plane position (called from cursor thread)
+    pub fn update_cursor_position(
+        &mut self,
+        position: Point<i32, Physical>,
+    ) -> Result<(), String> {
+        if let Some(cursor_plane) = self.cursor_plane.as_mut() {
+            if cursor_plane.enabled {
+                cursor_plane.position = position;
+            }
+        }
+        Ok(())
+    }
+
+    /// Update cursor plane buffer with new cursor image
+    pub fn update_cursor_buffer(
+        &mut self,
+        buffer: smithay::backend::allocator::gbm::GbmBuffer,
+        hotspot: Point<i32, Physical>,
+    ) -> Result<(), String> {
+        if let Some(cursor_plane) = self.cursor_plane.as_mut() {
+            if cursor_plane.enabled {
+                // Create new framebuffer from the updated buffer
+                let framebuffer = cursor_plane
+                    .framebuffer_exporter
+                    .add_framebuffer(
+                        self.surface.surface().device_fd(),
+                        smithay::backend::drm::exporter::ExportBuffer::Allocator(&buffer),
+                        false,
+                    )
+                    .map_err(|e| e.to_string())?;
+                cursor_plane.pending_buffer = Some(buffer);
+                cursor_plane.pending_framebuffer = framebuffer;
+                cursor_plane.hotspot = hotspot;
+            }
+        }
+        Ok(())
+    }
+
+    /// Refresh cursor framebuffer from current buffer (after in-place update)
+    pub fn refresh_cursor_framebuffer(&mut self, hotspot: Point<i32, Physical>) -> Result<(), String> {
+        if let Some(cursor_plane) = self.cursor_plane.as_mut() {
+            if cursor_plane.enabled {
+                if let Some(ref buffer) = cursor_plane.current_buffer {
+                    let framebuffer = cursor_plane
+                        .framebuffer_exporter
+                        .add_framebuffer(
+                            self.surface.surface().device_fd(),
+                            smithay::backend::drm::exporter::ExportBuffer::Allocator(buffer),
+                            false,
+                        )
+                        .map_err(|e| e.to_string())?;
+                    cursor_plane.pending_framebuffer = framebuffer;
+                    cursor_plane.hotspot = hotspot;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Set cursor plane visibility
+    pub fn set_cursor_visible(&mut self, visible: bool) -> Result<(), String> {
+        if let Some(cursor_plane) = self.cursor_plane.as_mut() {
+            cursor_plane.visible = visible;
+        }
+        Ok(())
+    }
+
+    /// Enable/disable cursor plane (for constraints, rotation, etc.)
+    pub fn set_cursor_plane_enabled(&mut self, enabled: bool) -> Result<(), String> {
+        if let Some(cursor_plane) = self.cursor_plane.as_mut() {
+            cursor_plane.enabled = enabled;
+            if !enabled {
+                cursor_plane.visible = false;
+            }
+        }
+        Ok(())
+    }
+
+    /// Commit cursor plane updates to KMS (atomic commit via DrmSurface::page_flip)
+    pub fn commit_cursor_plane(
+        &mut self,
+        drm_surface: &smithay::backend::drm::DrmSurface,
+    ) -> Result<(), String> {
+        if let Some(cursor_plane) = self.cursor_plane.as_mut() {
+            if !cursor_plane.enabled || !cursor_plane.visible {
+                // Disable cursor plane by committing with no framebuffer
+                let plane_state = smithay::backend::drm::surface::PlaneState {
+                    handle: cursor_plane.handle,
+                    config: None,
+                };
+                drm_surface
+                    .page_flip(std::iter::once(plane_state), false)
+                    .map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+
+            // Update framebuffer if pending
+            if let Some(pending_fb) = cursor_plane.pending_framebuffer.take() {
+                cursor_plane.current_framebuffer = Some(pending_fb);
+            }
+            if let Some(pending_buf) = cursor_plane.pending_buffer.take() {
+                cursor_plane.current_buffer = Some(pending_buf);
+            }
+
+            if let Some(ref framebuffer) = cursor_plane.current_framebuffer {
+                // Calculate position with hotspot offset
+                let x = cursor_plane.position.x - cursor_plane.hotspot.x;
+                let y = cursor_plane.position.y - cursor_plane.hotspot.y;
+
+                let plane_state = smithay::backend::drm::surface::PlaneState {
+                    handle: cursor_plane.handle,
+                    config: Some(smithay::backend::drm::surface::PlaneConfig {
+                        src: Rectangle::new(
+                            (0.0, 0.0),
+                            (cursor_plane.max_size.w as f64, cursor_plane.max_size.h as f64),
+                        ),
+                        dst: Rectangle::new(
+                            (x, y),
+                            (cursor_plane.max_size.w as i32, cursor_plane.max_size.h as i32),
+                        ),
+                        transform: smithay::utils::Transform::Normal,
+                        alpha: 1.0,
+                        damage_clips: None,
+                        fb: *framebuffer.as_ref(),
+                        fence: None,
+                    }),
+                };
+                drm_surface
+                    .page_flip(std::iter::once(plane_state), false)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
     }
 
     /// Shown as its own wl_output: lit and not a mirror clone.
@@ -366,6 +536,69 @@ fn negotiate_renderable_scanout<T>(
         }
     }
     create_and_probe(false)
+}
+
+/// Discover and claim cursor plane for a CRTC
+fn discover_cursor_plane(
+    drm: &mut DrmDevice,
+    crtc: crtc::Handle,
+    gbm: &GbmDevice<DrmDeviceFd>,
+    mode_size: &Size<i32, Physical>,
+) -> Result<Option<CursorPlane>, String> {
+    // Only try cursor plane on atomic KMS
+    if !drm.is_atomic() {
+        return Ok(None);
+    }
+
+    // Get available planes for this CRTC
+    let planes = drm.planes(&crtc).map_err(|e| e.to_string())?;
+    
+    // Find cursor plane
+    let cursor_plane_info = planes.cursor.into_iter().next();
+    let Some(cursor_plane_info) = cursor_plane_info else {
+        return Ok(None);
+    };
+
+    // Claim the cursor plane for this CRTC
+    let _claim = drm.claim_plane(cursor_plane_info.handle, crtc);
+    // Note: we don't fail if claim fails; another CRTC might have it
+
+    // Get hardware cursor size
+    let cursor_size = drm.cursor_size();
+    
+    // Use the smaller of hardware cursor size and mode size
+    let max_w = cursor_size.w.min(mode_size.w as u32);
+    let max_h = cursor_size.h.min(mode_size.h as u32);
+    let max_size = Size::from((max_w, max_h));
+
+    // Create cursor buffer with WRITE flag for cursor plane updates
+    let allocator = GbmAllocator::new(
+        gbm.clone(),
+        GbmBufferFlags::SCANOUT | GbmBufferFlags::CURSOR | GbmBufferFlags::WRITE,
+    );
+    let buffer = allocator
+        .create_buffer(max_size, Fourcc::Argb8888)
+        .map_err(|e| e.to_string())?;
+
+    // Create framebuffer exporter and initial framebuffer
+    let framebuffer_exporter = smithay::backend::drm::exporter::gbm::GbmFramebufferExporter::new(gbm.clone(), None);
+    let framebuffer = framebuffer_exporter
+        .add_framebuffer(drm.device_fd(), smithay::backend::drm::exporter::ExportBuffer::Allocator(&buffer), false)
+        .map_err(|e| e.to_string())?;
+
+    Ok(Some(CursorPlane {
+        handle: cursor_plane_info.handle,
+        max_size,
+        current_buffer: Some(buffer),
+        pending_buffer: None,
+        framebuffer_exporter,
+        current_framebuffer: framebuffer,
+        pending_framebuffer: None,
+        hotspot: Point::from((0, 0)),
+        position: Point::from((0, 0)),
+        visible: false,
+        enabled: true,
+    }))
 }
 
 /// Shared startup/hotplug discovery. High precision is negotiated once:
@@ -526,6 +759,9 @@ fn discover_output(
             )
             .ok()
         });
+    // Discover and claim cursor plane for this CRTC
+    let cursor_plane = discover_cursor_plane(drm, crtc, gbm, &size)?;
+    
     Ok(Some(DrmOutput {
         name,
         crtc,
@@ -565,6 +801,7 @@ fn discover_output(
         white_point: Default::default(),
         privacy,
         tint_fallback: false,
+        cursor_plane,
     }))
 }
 
