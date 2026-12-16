@@ -20,6 +20,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk4 as gtk;
+use gtk4::gdk::{Key, ModifierType};
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4_session_lock as session_lock;
@@ -877,7 +878,7 @@ impl LockUi {
                 submit_keys.connect_key_pressed(move |_, key, _, _| {
                     if matches!(
                         key,
-                        gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter | gtk::gdk::Key::ISO_Enter
+                        Key::Return | Key::KP_Enter | Key::ISO_Enter
                     ) {
                         if let Some(widget) = widget.upgrade().filter(|w| w.is_sensitive()) {
                             widget.emit_by_name::<()>("activate", &[]);
@@ -1118,8 +1119,8 @@ impl LockUi {
                 entry.clone(),
                 show_prompt.clone(),
             );
-            keys.connect_key_pressed(move |controller, key, _, _| {
-                if key == gtk::gdk::Key::Escape && curtain.active() == Page::Prompt {
+            keys.connect_key_pressed(move |controller, key, _, mods| {
+                if key == Key::Escape && curtain.active() == Page::Prompt {
                     if let Some(ui) = weak.upgrade() {
                         ui.cancel_prompt();
                     }
@@ -1128,12 +1129,12 @@ impl LockUi {
                 // A prompt on screen, even on its way off, takes the keys
                 // itself (`_onKeyPress`).
                 if curtain.active() == Page::Prompt || curtain.prompt_shown() {
-                    if key == gtk::gdk::Key::Escape {
+                    if key == Key::Escape {
                         return glib::Propagation::Stop;
                     }
                     let enter = matches!(
                         key,
-                        gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter | gtk::gdk::Key::ISO_Enter
+                        Key::Return | Key::KP_Enter | Key::ISO_Enter
                     );
                     if enter {
                         trace(&format!(
@@ -1147,7 +1148,7 @@ impl LockUi {
                     // the answer. Give the open entry its focus back and
                     // this key with it.
                     let typing = enter
-                        || key == gtk::gdk::Key::BackSpace
+                        || key == Key::BackSpace
                         || key.to_unicode().is_some_and(|c| !c.is_control());
                     let lost = entry
                         .current()
@@ -1174,14 +1175,26 @@ impl LockUi {
                 // Shift and Caps Lock alone do not lift the curtain.
                 if matches!(
                     key,
-                    gtk::gdk::Key::Shift_L
-                        | gtk::gdk::Key::Shift_R
-                        | gtk::gdk::Key::Shift_Lock
-                        | gtk::gdk::Key::Caps_Lock
+                    Key::Shift_L
+                        | Key::Shift_R
+                        | Key::Shift_Lock
+                        | Key::Caps_Lock
                 ) {
                     return glib::Propagation::Proceed;
                 }
-                show_prompt(key.to_unicode().filter(|c| !c.is_control()));
+                // GNOME: Super/Ctrl/Alt combinations never insert text into
+                // the unlock entry. Lift the curtain but don't preempt a
+                // character.
+                let modifier_mask = ModifierType::SUPER_MASK
+                    | ModifierType::CONTROL_MASK
+                    | ModifierType::ALT_MASK
+                    | ModifierType::META_MASK
+                    | ModifierType::HYPER_MASK;
+                if mods.intersects(modifier_mask) {
+                    show_prompt(None);
+                } else {
+                    show_prompt(key.to_unicode().filter(|c| !c.is_control()));
+                }
                 glib::Propagation::Stop
             });
         }
