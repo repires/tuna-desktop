@@ -4148,14 +4148,58 @@ fn build(app: &adw::Application) {
                             .map(|w| w.workspace)
                             .collect();
                         let active = model.active_workspace();
+                        let workspaces = model.workspaces();
                         let workspace = target.destination(
                             active,
-                            model.workspaces(),
+                            workspaces,
                             &occupied,
                             model.fixed_workspace_count(),
                         );
                         let focused = model.windows().iter().find(|w| w.active).map(|w| w.id);
-                        if workspace != active {
+                        // Handle MoveToWorkspace prepend/append at edges.
+                        // When Target::Left on first workspace or Target::Right on last workspace,
+                        // the destination clamps to active. We send MoveToWorkspaceLeft/Right to let
+                        // the compositor insert a new workspace, then follow to the new index.
+                        let (window_action, focus_ws) = if matches!(action, Action::MoveToWorkspace(_))
+                            && workspace == active
+                            && focused.is_some()
+                        {
+                            match target {
+                                Target::Left => {
+                                    let first = workspaces.first().copied().unwrap_or(0);
+                                    if active == first {
+                                        (
+                                            Some(tuna_shell_control::WindowAction::MoveToWorkspaceLeft),
+                                            Some(first),
+                                        )
+                                    } else {
+                                        (None, None)
+                                    }
+                                }
+                                Target::Right => {
+                                    let last = workspaces.last().copied().unwrap_or(0);
+                                    if active == last {
+                                        let new_ws = last + 1;
+                                        (
+                                            Some(tuna_shell_control::WindowAction::MoveToWorkspaceRight),
+                                            Some(new_ws),
+                                        )
+                                    } else {
+                                        (None, None)
+                                    }
+                                }
+                                _ => (None, None),
+                            }
+                        } else {
+                            (None, None)
+                        };
+                        if let Some(window_action) = window_action {
+                            let Some(id) = focused else { return };
+                            let _ = control.window_action(id, window_action);
+                            if let Some(focus_ws) = focus_ws {
+                                let _ = control.focus_workspace(focus_ws);
+                            }
+                        } else if workspace != active {
                             if matches!(action, Action::MoveToWorkspace(_)) {
                                 // Mutter moves the window and follows it.
                                 let Some(id) = focused else { return };

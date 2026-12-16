@@ -7054,16 +7054,22 @@ impl WindowManager {
                 let Some(current) = self.model.window(id).map(|e| e.workspace) else {
                     return false;
                 };
-                let target = if action == WindowAction::MoveToWorkspaceLeft {
-                    match current.checked_sub(1) {
-                        Some(t) => t,
-                        None => return false,
+                let workspaces = self.model.workspaces();
+                let first = workspaces.first().copied().unwrap_or(0);
+                let last = workspaces.last().copied().unwrap_or(0);
+                if action == WindowAction::MoveToWorkspaceLeft {
+                    if current == first {
+                        // Prepend: insert a new workspace before the first one.
+                        return self.insert_workspace_and_move(state, id, first);
                     }
+                    self.move_to_workspace(state, id, current - 1)
                 } else {
-                    current.saturating_add(1)
-                };
-                // Mutter moves the window and leaves the view where it is.
-                self.move_to_workspace(state, id, target)
+                    if current == last {
+                        // Append: insert a new workspace after the last one.
+                        return self.insert_workspace_and_move(state, id, last + 1);
+                    }
+                    self.move_to_workspace(state, id, current + 1)
+                }
             }
         }
     }

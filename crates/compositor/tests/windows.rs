@@ -1428,7 +1428,7 @@ fn window_menu_actions_follow_gnome() {
     assert_ne!(f.manager.model().focused(), Some(f.id_b));
     assert!(f.manager.focus(&mut f.comp.state, Some(f.id_b)));
     assert!(!f.manager.is_minimized(f.id_b));
-    // Move to Workspace: right, then left; none to the left of the first.
+    // Move to Workspace: right, then left; prepend on left of first.
     assert!(f.manager.window_action(
         &mut f.comp.state,
         f.id_b,
@@ -1441,9 +1441,32 @@ fn window_menu_actions_follow_gnome() {
         .window_action(&mut f.comp.state, f.id_b, WindowAction::MoveToWorkspaceLeft));
     assert_eq!(f.manager.model().window(f.id_b).unwrap().workspace, 0);
     assert!(!f.manager.workspace_left_of(f.id_b));
-    assert!(!f
+    // Prepend: MoveToWorkspaceLeft on first workspace inserts at 0.
+    assert!(f
         .manager
         .window_action(&mut f.comp.state, f.id_b, WindowAction::MoveToWorkspaceLeft));
+    assert_eq!(f.manager.model().window(f.id_b).unwrap().workspace, 0);
+    assert_eq!(f.manager.model().active_workspace(), 1);
+    assert!(!f.manager.workspace_left_of(f.id_b));
+    // Append: MoveToWorkspaceRight on last workspace inserts at last+1.
+    // Move window to last workspace (workspaces are [0,1], last is 1).
+    assert!(f.manager.window_action(
+        &mut f.comp.state,
+        f.id_b,
+        WindowAction::MoveToWorkspaceRight
+    ));
+    assert_eq!(f.manager.model().window(f.id_b).unwrap().workspace, 1);
+    // Now on last workspace (1), MoveToWorkspaceRight appends.
+    assert!(f.manager.window_action(
+        &mut f.comp.state,
+        f.id_b,
+        WindowAction::MoveToWorkspaceRight
+    ));
+    assert_eq!(f.manager.model().window(f.id_b).unwrap().workspace, 2);
+    // Active workspace unchanged by compositor; shell follows separately.
+    assert_eq!(f.manager.model().active_workspace(), 1);
+    // Dynamic workspaces: there's always a next workspace.
+    assert!(f.manager.workspace_right_of(f.id_b));
     // Always on Top stays above a newly focused window.
     assert!(f
         .manager
@@ -1455,6 +1478,49 @@ fn window_menu_actions_follow_gnome() {
         top.and_then(|w| w.wl_surface().map(|s| s.into_owned())),
         b_surface
     );
+}
+
+#[test]
+fn move_to_workspace_left_prepends_on_first_workspace() {
+    use tuna_shell_control::WindowAction;
+    let mut f = two_windows();
+    // Window on workspace 0 (first). MoveToWorkspaceLeft prepends.
+    assert!(f.manager.window_action(
+        &mut f.comp.state,
+        f.id_b,
+        WindowAction::MoveToWorkspaceLeft
+    ));
+    assert_eq!(f.manager.model().window(f.id_b).unwrap().workspace, 0);
+    assert_eq!(f.manager.model().active_workspace(), 1);
+    assert_eq!(f.manager.model().workspaces(), &[0, 1]);
+    assert!(!f.manager.workspace_left_of(f.id_b));
+    // Dynamic: still a workspace to the right.
+    assert!(f.manager.workspace_right_of(f.id_b));
+}
+
+#[test]
+fn move_to_workspace_right_appends_on_last_workspace() {
+    use tuna_shell_control::WindowAction;
+    let mut f = two_windows();
+    // Move window to last workspace (workspaces [0,1], last is 1).
+    assert!(f.manager.window_action(
+        &mut f.comp.state,
+        f.id_b,
+        WindowAction::MoveToWorkspaceRight
+    ));
+    assert_eq!(f.manager.model().window(f.id_b).unwrap().workspace, 1);
+    // Now on last workspace (1), MoveToWorkspaceRight appends.
+    assert!(f.manager.window_action(
+        &mut f.comp.state,
+        f.id_b,
+        WindowAction::MoveToWorkspaceRight
+    ));
+    assert_eq!(f.manager.model().window(f.id_b).unwrap().workspace, 2);
+    // Active workspace unchanged by compositor; shell follows separately.
+    assert_eq!(f.manager.model().active_workspace(), 1);
+    assert_eq!(f.manager.model().workspaces(), &[0, 1, 2]);
+    // Dynamic: there's always a next workspace.
+    assert!(f.manager.workspace_right_of(f.id_b));
 }
 
 #[test]
