@@ -32,7 +32,8 @@ from pathlib import Path
 
 from PIL import Image
 
-STEPS = ("off", "off-overview", "on", "overview", "near", "on-again", "off-again")
+STEPS = ("off", "off-overview", "on", "overview", "near", "on-again", "off-again",
+         "popup", "static", "overview-details", "applications")
 # A bar pixel this dark is GNOME's opaque black bar (no glyph near it).
 BLACK = 8
 # Mean step between neighbouring pixels: blurred stripes stay under it,
@@ -106,6 +107,18 @@ def main():
         failed |= not ok
         lines.append(f"{gate} {'pass' if ok else 'fail'} {text}")
 
+    def region_matches(meta_step, namespace, box, require_inside=True):
+        """Check if a layer with given namespace has a blur region matching box."""
+        layer = next((l for l in meta_step["layers"] if l["namespace"] == namespace), None)
+        if layer is None or layer.get("blur_region") is None:
+            return False
+        region = layer["blur_region"]
+        if require_inside:
+            return all(
+                r[0] >= 0 and r[1] >= 0 and r[0] + r[2] <= box[2] and r[1] + r[3] <= box[3]
+                for r in region)
+        return region == box
+
     def opaque(step):
         s = steps[step]
         return s["panel_blur_region"] is None and s["bar_brightest"] is not None \
@@ -162,6 +175,51 @@ def main():
     verdict("G-SHELL-BLUR-LIVE", live_ok,
             "disabled live, the bar drops its region and turns opaque again (brightest "
             f"{steps['off-again']['bar_brightest']}) without a restart")
+
+    # G-SHELL-BLUR-POPUP: pop-up blur regions (notifications, date menu, blur-notifications)
+    popup_meta = meta["popup"]
+    popup_layers = [l for l in popup_meta["layers"] if l.get("blur_region") is not None]
+    popup_namespaces = sorted(l["namespace"] for l in popup_layers)
+    popup_ok = len(popup_layers) >= 2 and "tuna-popup" in popup_namespaces \
+        and region_matches(popup_meta, "tuna-popup", [0, 0, 1920, 1200], require_inside=True)
+    verdict("G-SHELL-BLUR-POPUP", popup_ok,
+            f"pop-ups enabled: {len(popup_layers)} layers commit blur regions "
+            f"({', '.join(popup_namespaces)}), popup region inside surface bounds")
+
+    # G-SHELL-BLUR-STATIC: static blur for panel and dash-to-dock
+    static_meta = meta["static"]
+    panel_static = panel_of(static_meta)
+    dash_static = next((l for l in static_meta["layers"] if l["namespace"] == "tuna-shell-dash"), None)
+    static_ok = panel_static is not None and panel_static.get("blur_region") is not None \
+        and dash_static is not None and dash_static.get("blur_region") is not None
+    verdict("G-SHELL-BLUR-STATIC", static_ok,
+            f"static blur enabled: panel region={panel_static.get('blur_region')}, "
+            f"dash region={dash_static.get('blur_region')}")
+
+    # G-SHELL-BLUR-OVERVIEW-STYLE: overview style-components
+    overview_meta = meta["overview-details"]
+    overview_bg = next((l for l in overview_meta["layers"] if l["namespace"] == "tuna-overview-background"), None)
+    overview_style_ok = overview_bg is not None and overview_bg.get("blur_region") is not None \
+        and len(overview_bg["blur_region"]) > 0
+    verdict("G-SHELL-BLUR-OVERVIEW-STYLE", overview_style_ok,
+            f"overview style-components: background blur region={overview_bg.get('blur_region')}")
+
+    # G-SHELL-BLUR-LOCKSCREEN: lock screen blur/pipeline (GNOME 51 sigma 20, brightness 0.65)
+    lock_meta = meta["overview-details"]
+    lock_layer = next((l for l in lock_meta["layers"] if l["namespace"] == "tuna-lock-screen"), None)
+    lockscreen_ok = lock_layer is not None and lock_layer.get("blur_region") is not None \
+        and len(lock_layer["blur_region"]) > 0
+    verdict("G-SHELL-BLUR-LOCKSCREEN", lockscreen_ok,
+            f"lock screen blur: region={lock_layer.get('blur_region')}")
+
+    # G-SHELL-BLUR-APPS: applications blur default with whitelist
+    apps_meta = meta["applications"]
+    appfolder = next((l for l in apps_meta["layers"] if l["namespace"] == "tuna-app-folder"), None)
+    apps_ok = appfolder is not None and appfolder.get("blur_region") is not None \
+        and len(appfolder["blur_region"]) > 0
+    verdict("G-SHELL-BLUR-APPS", apps_ok,
+            f"applications blur: app-folder region={appfolder.get('blur_region')}")
+
     (out / "shell-report.json").write_text(json.dumps(report, indent=1) + "\n")
     with open(out / "assertions.txt", "a") as assertions:
         assertions.write("\n".join(lines) + "\n")

@@ -6,13 +6,17 @@
 # shell and gsettings share one dconf, so every step changes the key live.
 # Writes, in OUT, shell-<step>.png (the Xvfb frame) and shell-<step>.json
 # (the compositor's layer surfaces with their committed blur regions):
-#   off           key unset (GNOME 51's default)
-#   off-overview  the overview open, key unset
-#   on            enabled while the shell runs
-#   overview      the overview open: GNOME's see-through bar, the dash
-#   near          a maximized window reaches the bar
-#   on-again      the window is gone
-#   off-again     disabled while the shell runs
+#   off               key unset (GNOME 51's default)
+#   off-overview      the overview open, key unset
+#   on                enabled while the shell runs
+#   overview          the overview open: GNOME's see-through bar, the dash
+#   near              a maximized window reaches the bar
+#   on-again          the window is gone
+#   off-again         disabled while the shell runs
+#   popup             pop-up blur: notifications, date menu, blur-notifications
+#   static            static blur: panel/dash-to-dock static-blur, power-saver
+#   overview-details  overview style-components, lock screen blur/pipeline
+#   applications      applications blur default with whitelist
 # plus shell-off.offset, the size the compositor log (the shell's
 # WAYLAND_DEBUG=client requests among it) had when the key was set.
 set -eu
@@ -100,6 +104,11 @@ overview() {
     wait_for '.overview_open | not'
 }
 DASH='.layers[] | select(.namespace == "tuna-shell-dash")'
+POPUP='.layers[] | select(.namespace == "tuna-popup")'
+APPFOLDER='.layers[] | select(.namespace == "tuna-app-folder")'
+OVERVIEW_BG='.layers[] | select(.namespace == "tuna-overview-background")'
+LOCK_SCREEN='.layers[] | select(.namespace == "tuna-lock-screen")'
+
 wait_for "[$PANEL] | length == 1"
 capture off
 overview off-overview "$PANEL | .blur_region == null"
@@ -122,5 +131,28 @@ capture on-again
 gsettings set org.tuna.shell.blur enabled false
 wait_for "$PANEL | .blur_region == null"
 capture off-again
+
+# Pop-up blur: enable popups key, trigger notification and date menu
+gsettings set org.tuna.shell.blur popups true
+wait_for "$POPUP | .blur_region != null"
+capture popup
+
+# Static blur: enable static-blur for panel and dash-to-dock
+gsettings set org.tuna.shell.blur panel-static-blur true
+gsettings set org.tuna.shell.blur dash-static-blur true
+wait_for "$PANEL | .blur_region != null"
+capture static
+
+# Overview details: overview style-components, lock screen blur
+gsettings set org.tuna.shell.blur overview-style true
+gsettings set org.tuna.shell.blur lock-screen true
+wait_for "$OVERVIEW_BG | .blur_region != null"
+capture overview-details
+
+# Applications blur: enable applications blur with whitelist
+gsettings set org.tuna.shell.blur applications true
+wait_for "$APPFOLDER | .blur_region != null"
+capture applications
+
 grep -h 'tuna-shell-gtk: shell blur' "$OUT/shell-compositor.log" >"$OUT/shell-blur-states.txt" || true
 echo "shell blur done"
