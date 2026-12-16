@@ -37,7 +37,8 @@ use smithay::reexports::wayland_server::Resource;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Transform};
 
 use crate::windows::ManagerInput;
-
+use smithay::backend::allocator::gbm::GbmBuffer;
+use smithay::backend::allocator::Fourcc;
 /// GNOME 51's `cursor-size` default, also used for 0 and nonsense.
 pub const DEFAULT_SIZE: u32 = 24;
 /// Largest theme size honored; GNOME Settings offers up to 96.
@@ -318,6 +319,18 @@ impl CursorImage {
             (f64::from(self.width) * k, f64::from(self.height) * k),
             (self.hotspot.0 * k, self.hotspot.1 * k),
         )
+    }
+
+    /// Upload this cursor image to a GBM buffer for hardware cursor plane.
+    /// Returns the buffer stride on success.
+    pub fn upload_to_gbm_buffer(&self, buffer: &mut GbmBuffer) -> Result<u32, std::io::Error> {
+        // CursorImage pixels are ARGB8888 premultiplied
+        // GBM cursor buffers also expect ARGB8888
+        buffer.write(&self.pixels)
+            .map(|_| {
+                // Return stride (width * 4 for ARGB8888)
+                self.width * 4
+            })
     }
 }
 
@@ -872,6 +885,40 @@ impl Cursor {
         self.builtin
             .entry(wanted)
             .or_insert_with(|| Loaded::new(builtin_arrow(wanted), None, "default".into()))
+    }
+
+    /// Get the current cursor image and hotspot for hardware cursor plane.
+    /// Returns (CursorImage, hotspot_physical) if available.
+    pub fn current_cursor_image(
+        &mut self,
+        what: &Pointer,
+        scale: f64,
+        now: Duration,
+    ) -> Option<(CursorImage, Point<f64, Physical>)> {
+        let magnification = self.shake.magnification(now);
+        match what {
+            Pointer::Hidden => None,
+            Pointer::Named(icon, _source) => {
+                let raster_scale = if magnification > 1.0 {
+                    scale * magnification.ceil()
+                } else {
+                    scale
+                };
+                let loaded = self.loaded(*icon, raster_scale);
+                let elapsed = now.saturating_sub(self.animation_started);
+                let index = animation_frame(&loaded.delays, elapsed);
+                let frame = &loaded.frames[index];
+                let ((_w, _h), (hx, hy)) = frame.image.logical(self.size);
+                let drawn = scale * magnification;
+                let hotspot = Point::from((hx * drawn, hy * drawn));
+                Some((frame.image.clone(), hotspot))
+            }
+            Pointer::Surface(surface) => {
+                // Client cursor surface - would need to read from Wayland buffer
+                // For now, fall back to software cursor
+                None
+            }
+        }
     }
 
     /// The cursor elements for one output whose top-left is `offset`
